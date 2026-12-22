@@ -1,4 +1,4 @@
-﻿Driver Tool 1.16
+﻿Driver Tool 1.17
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,26 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.17
+- The tool now asks for administrator rights once, at start-up, before it reads
+  anything. Windows shows its usual prompt; the window you get afterwards is the
+  run. If you say no, the tool carries on without the rights and every section
+  that needs them says so in plain words. Nothing errors and nothing turns red.
+- The drive's own numbers are read directly, which is what the health card was
+  missing. Two reads sit behind it, in this order: the Windows storage counters
+  (Get-StorageReliabilityCounter), then the drive's own health structures through
+  DeviceIoControl, which is the NVMe health information log page 0x02 on an NVMe
+  drive and the ATA SMART data on a SATA drive. No vendor tool and nothing
+  downloaded: it is Windows' own storage interface plus the published structures.
+- Every number now says which read produced it, under Details. The Windows
+  counters and the drive's own log are kept apart from WMI and CIM, which carry
+  no drive health data at all.
+- A number neither read produced stays unknown, and the card says so. It no
+  longer claims anything about what Windows does or does not provide.
+- The tool records what the same read gives without administrator rights before
+  it asks for them, and shows both attempts under Details. That is what makes the
+  difference visible instead of argued about.
 
 What is new in 1.16
 - The disks card no longer claims Windows does not report power-on hours and
@@ -233,7 +253,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.16.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.17.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 

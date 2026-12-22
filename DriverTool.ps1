@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.16
+  Driver Tool 1.17
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -25,7 +25,12 @@ param(
     [string]$WorkerTask = '',
 
     [string]$OutFile = '',
-    [string]$PickFile = ''
+    [string]$PickFile = '',
+
+    # Set only on the copy this program starts when it asks Windows for
+    # administrator rights. A copy carrying it never asks again, so a wrong
+    # elevation test on a machine can never turn into a loop of windows.
+    [switch]$Relaunched
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -44,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.16'
+$ScriptVersion = '1.17'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -317,6 +322,9 @@ function Format-BidiRun {
     param([string]$Text)
 
     if (-not $Text) { return $Text }
+    # English has nothing to isolate. Without this the control characters would
+    # be written into an English line, where they are noise, not direction.
+    if ($script:Lang -ne 'ar') { return $Text }
 
     $LRI = [char]0x2066
     $PDI = [char]0x2069
@@ -468,7 +476,38 @@ $script:Str['cd.notRun'] = @{ en = 'Not run yet'; ar = 'لسه ماتشغلتش'
 $script:Str['cd.hours'] = @{ en = 'h'; ar = 'ساعة' }
 $script:Str['cd.years'] = @{ en = 'y'; ar = 'سنة' }
 $script:Str['cd.disksNote'] = @{ en = 'Windows reports what it reports; the rest is marked honestly.'; ar = 'ويندوز بيبلّغ عن اللي بيبلّغ عنه؛ والباقي مكتوب بصراحة.' }
-$script:Str['cd.directSoon'] = @{ en = 'This drive did not answer when the tool asked the storage subsystem for its power-on hours and error counts. Reading the drive directly is not in this version, so these stay unknown rather than guessed.'; ar = 'القرص ده ماردش لما الأداة سألت نظام التخزين عن ساعات التشغيل وعدد الأخطاء. القراءة المباشرة من القرص نفسه مش في النسخة دي، فالقيم دي بتفضل مجهولة بدل ما تتخمّن.' }
+$script:Str['cd.noSmart'] = @{ en = 'This drive did not answer when the tool asked it for its hours and its error counts. Those stay unknown rather than guessed.'; ar = 'القرص ده ماردش لما الأداة سألته عن ساعات تشغيله وعدد أخطائه. الحاجات دي بتفضل مجهولة بدل ما تتخمّن.' }
+$script:Str['cd.needAdmin'] = @{ en = 'Reading these numbers needs administrator rights, and this run does not have them.'; ar = 'قراية الأرقام دي محتاجة صلاحيات مسؤول، والتشغيل الحالي من غيرها.' }
+$script:Str['cd.tried'] = @{ en = 'Tried: {0}'; ar = 'اللي اتجرب: {0}' }
+$script:Str['cd.pathCounters'] = @{ en = 'Windows storage counters'; ar = 'عدّادات التخزين في ويندوز' }
+$script:Str['cd.pathNvme'] = @{ en = 'the health log inside the drive (NVMe)'; ar = 'سجل الصحة اللي جوه القرص (NVMe)' }
+$script:Str['cd.pathAta'] = @{ en = 'the SMART data inside the drive (ATA)'; ar = 'بيانات SMART اللي جوه القرص (ATA)' }
+$script:Str['cd.pathOk'] = @{ en = 'answered'; ar = 'ردّ' }
+$script:Str['cd.pathBlank'] = @{ en = 'no value'; ar = 'مفيش قيمة' }
+$script:Str['cd.pathErr'] = @{ en = 'error: {0}'; ar = 'خطأ: {0}' }
+$script:Str['cd.pathSkip'] = @{ en = 'not tried: {0}'; ar = 'ماتجربش: {0}' }
+$script:Str['cd.probeSame'] = @{ en = 'Before Windows asked for administrator rights, the same read returned: {0}'; ar = 'قبل ما ويندوز يطلب صلاحيات مسؤول، نفس القراءة رجّعت: {0}' }
+$script:Str['cd.probeNone'] = @{ en = 'This run started with administrator rights, so there is no non-elevated attempt to compare with.'; ar = 'التشغيل ده بدأ بصلاحيات مسؤول، فمفيش محاولة من غير صلاحيات تتقارن بيها.' }
+$script:Str['cd.via'] = @{ en = '{0}  ({1})'; ar = '{0}  ({1})' }
+$script:Str['cd.srcCounters'] = @{ en = 'Windows storage counters'; ar = 'عدّادات التخزين في ويندوز' }
+$script:Str['cd.srcNvme'] = @{ en = 'the NVMe health log 0x02'; ar = 'سجل صحة NVMe رقم 0x02' }
+$script:Str['cd.srcAta'] = @{ en = 'ATA SMART attribute {0}'; ar = 'SMART attribute {0} في القرص' }
+$script:Str['cd.unsafe'] = @{ en = 'Unsafe shutdowns'; ar = 'قفلات غير آمنة' }
+$script:Str['cd.mediaErr'] = @{ en = 'Media errors'; ar = 'أخطاء الوسيط' }
+$script:Str['cd.realloc'] = @{ en = 'Reallocated sectors'; ar = 'قطاعات اتعاد تخصيصها' }
+$script:Str['cd.reported'] = @{ en = 'Reported uncorrectable'; ar = 'أخطاء مش متصححة (187)' }
+$script:Str['cd.cmdTimeout'] = @{ en = 'Command timeouts'; ar = 'أوامر خدت وقت زيادة' }
+$script:Str['cd.pending'] = @{ en = 'Pending sectors'; ar = 'قطاعات معلقة' }
+$script:Str['cd.offlineUnc'] = @{ en = 'Offline uncorrectable'; ar = 'أخطاء مش متصححة أوفلاين' }
+$script:Str['cd.readErrUnc'] = @{ en = 'Read errors, uncorrected'; ar = 'أخطاء قراءة مش متصححة' }
+$script:Str['cd.writeErrUnc'] = @{ en = 'Write errors, uncorrected'; ar = 'أخطاء كتابة مش متصححة' }
+$script:Str['cd.ataUnit'] = @{ en = 'The drive reports this as its own SMART attribute 9. The maker sets that unit, and on most drives it is hours.'; ar = 'القرص بيبلّغ عنها كـ SMART attribute 9 بتاعه. الوحدة بتحددها الشركة المصنّعة، وفي أغلب الأقراص هي ساعات.' }
+$script:Str['cd.nvmeUnit'] = @{ en = 'Read from the drive''s own health log: the number the drive keeps about itself.'; ar = 'متقراة من سجل الصحة اللي جوه القرص: الرقم اللي القرص بيحتفظ بيه عن نفسه.' }
+$script:Str['cd.noneTried'] = @{ en = 'no value'; ar = 'مفيش قيمة' }
+$script:Str['cd.unknownValue'] = @{ en = 'the drive did not report this one'; ar = 'القرص مابلّغش عن دي' }
+$script:Str['cd.dataRead'] = @{ en = 'Data read'; ar = 'البيانات المقروءة' }
+$script:Str['cd.dataWritten'] = @{ en = 'Data written'; ar = 'البيانات المكتوبة' }
+$script:Str['cd.dataUnit'] = @{ en = 'from the drive counter itself, converted from 512-byte units'; ar = 'من عدّاد القرص نفسه، محوّلة من وحداته' }
 $script:Str['cd.noBattery'] = @{ en = 'No battery on this PC.'; ar = 'مفيش بطارية على الكمبيوتر ده.' }
 $script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'شايلة سعتها الأصلية.' }
 $script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'فقدت جزء من سعتها.' }
@@ -1123,6 +1162,154 @@ function Get-SelfPath {
         if ($exe) { return [string]$exe }
     } catch { }
     return ''
+}
+
+# =====================================================================
+# Administrator rights at start-up.
+# One test, once, before anything that reads a disk. When Windows did not
+# start this program with administrator rights, it starts itself again
+# with the same arguments and the same working directory, and this copy
+# leaves the window to that one. The copy it starts carries -Relaunched
+# and never asks again, so a wrong answer from the test cannot make a
+# chain of windows. Saying no to the Windows prompt is not an error: this
+# copy carries on, and every section that needs the rights says so in its
+# own neutral wording.
+# =====================================================================
+function Get-TempFilePath {
+    param([string]$Name)
+    $temp = ''
+    try { $temp = [string]$env:TEMP } catch { $temp = '' }
+    if (-not $temp) { try { $temp = [System.IO.Path]::GetTempPath() } catch { $temp = '' } }
+    if (-not $temp) { return '' }
+    return (Join-Path $temp $Name)
+}
+
+function Get-ElevateMarkerPath { return (Get-TempFilePath 'drivertool-elevate.marker') }
+function Get-ElevatedSignalPath { return (Get-TempFilePath 'drivertool-elevated.ok') }
+
+function Write-ElevatedSignal {
+    # The first thing the elevated copy does: say that it is alive. The copy
+    # that started it is waiting for exactly this before it closes itself.
+    try {
+        $p = Get-ElevatedSignalPath
+        if (-not $p) { return }
+        [System.IO.File]::WriteAllText($p, ([string]$PID + ' ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')), (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+function Get-SelfRelaunchPlan {
+    # The same program, the same arguments, the same working directory.
+    param([switch]$Relaunched)
+
+    $plan = @{ FileName = ''; Arguments = ''; WorkingDirectory = ''; HideWindow = $false }
+    $self = Get-SelfPath
+    if (-not $self) { return $plan }
+    try { $plan.WorkingDirectory = (Get-Location).Path } catch { $plan.WorkingDirectory = '' }
+
+    $tail = ''
+    if ($Mode) { $tail = $tail + ' -Mode ' + $Mode }
+    if ($Mode -eq 'Worker') {
+        if ($WorkerTask) { $tail = $tail + ' -WorkerTask ' + $WorkerTask }
+        if ($OutFile) { $tail = $tail + ' -OutFile "' + $OutFile + '"' }
+        if ($PickFile) { $tail = $tail + ' -PickFile "' + $PickFile + '"' }
+    }
+    if ($Relaunched) { $tail = $tail + ' -Relaunched' }
+
+    if ($self -like '*.exe') {
+        $plan.FileName = $self
+        $plan.Arguments = $tail.Trim()
+        return $plan
+    }
+    $plan.FileName = 'powershell.exe'
+    $plan.Arguments = ('-NoProfile -ExecutionPolicy Bypass -STA -File "' + $self + '"' + $tail)
+    $plan.HideWindow = $true
+    return $plan
+}
+
+function Invoke-SelfElevation {
+    param([switch]$Relaunched)
+
+    $result = @{ action = 'continue'; why = '' }
+
+    if ($Relaunched) {
+        $result.why = 'this copy was started by the administrator relaunch, so it does not ask again'
+        Write-ElevatedSignal
+        return $result
+    }
+    if (Test-Admin) {
+        $result.why = 'already started with administrator rights'
+        return $result
+    }
+
+    # Second defence, after the test above and the argument: a relaunch that
+    # happened a moment ago and left nothing behind is not repeated.
+    $marker = Get-ElevateMarkerPath
+    if ($marker -and (Test-Path -LiteralPath $marker)) {
+        $age = -1.0
+        try { $age = ((Get-Date) - (Get-Item -LiteralPath $marker).LastWriteTime).TotalSeconds } catch { $age = -1.0 }
+        if ($age -ge 0 -and $age -lt 60) {
+            $result.why = 'a relaunch was already tried ' + [string][int]$age + ' seconds ago, so this copy carries on instead of asking again'
+            return $result
+        }
+    }
+
+    $plan = Get-SelfRelaunchPlan -Relaunched
+    if (-not $plan.FileName) {
+        $result.why = 'the path of this program could not be worked out, so it carries on without administrator rights'
+        return $result
+    }
+
+    # What the same read gives without the rights, kept so the health card can
+    # show both attempts: that is the difference the person needs to see.
+    try { Save-DriveProbe } catch { }
+
+    $signal = Get-ElevatedSignalPath
+    try { if ($signal -and (Test-Path -LiteralPath $signal)) { Remove-Item -LiteralPath $signal -Force -ErrorAction SilentlyContinue } } catch { }
+    try {
+        if ($marker) {
+            [System.IO.File]::WriteAllText($marker, ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  ' + $plan.FileName + ' ' + $plan.Arguments), (New-Object System.Text.UTF8Encoding($false)))
+        }
+    } catch { }
+
+    try {
+        # the same working directory when it is known; an empty one is not passed
+        # at all, because Start-Process refuses it
+        $wd = ''
+        try { $wd = [string]$plan.WorkingDirectory } catch { $wd = '' }
+        $common = @{ FilePath = $plan.FileName; ArgumentList = $plan.Arguments; Verb = 'RunAs' }
+        if ($wd) { $common['WorkingDirectory'] = $wd }
+        if ($plan.HideWindow) { $common['WindowStyle'] = 'Hidden' }
+        Start-Process @common | Out-Null
+        Log-Line ('administrator: asked Windows to start this program again with administrator rights: ' + $plan.FileName + ' ' + $plan.Arguments)
+    } catch {
+        $code = 0
+        try { $code = [int]$_.Exception.NativeErrorCode } catch { $code = 0 }
+        $msg = ''
+        try { $msg = (Get-OneLine $_.Exception.Message) } catch { $msg = '' }
+        if ($code -eq 1223 -or $msg -like '*canceled*' -or $msg -like '*cancelled*') {
+            $result.why = 'the Windows administrator prompt was refused, so this copy carries on without administrator rights'
+        } else {
+            $result.why = 'the elevated copy could not be started (' + $msg + '), so this copy carries on without administrator rights'
+        }
+        Log-Line ('administrator: ' + $result.why)
+        return $result
+    }
+
+    $waited = 0
+    while ($waited -lt 80) {
+        if ($signal -and (Test-Path -LiteralPath $signal)) {
+            $result.action = 'relaunch'
+            $result.why = 'the elevated copy reported in, so this copy closes'
+            Log-Line 'administrator: the elevated copy started; this copy closes and leaves it the window'
+            return $result
+        }
+        Start-Sleep -Milliseconds 250
+        $waited = $waited + 1
+    }
+
+    $result.why = 'the elevated copy did not report in within 20 seconds, so this copy carries on without administrator rights'
+    Log-Line ('administrator: ' + $result.why)
+    return $result
 }
 
 function Get-WorkerScript {
@@ -3167,11 +3354,550 @@ function Get-HealthWord {
     return $Word
 }
 
+# =====================================================================
+# The drive's own numbers, read directly.
+#
+# Two reads sit in front of the wording "the drive does not report this":
+#   1. the Windows storage counters (Get-StorageReliabilityCounter). This is
+#      the storage subsystem, not WMI: WMI and CIM carry no SMART data at
+#      all, which is a different path and is not used here.
+#   2. the drive's own health structures, read through DeviceIoControl in
+#      the C# below: the NVMe health information log page 0x02, or the ATA
+#      SMART data. No vendor tool, no download, nothing outside Windows.
+# Every value carries the read that produced it, and a value neither read
+# produced stays unknown.
+# =====================================================================
+$script:SmartSource = @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+// Reading a drive's own health numbers through DeviceIoControl.
+// Nothing here is a vendor tool and nothing is downloaded: it is the
+// documented Windows storage interface plus the two published drive
+// structures (NVMe health information log page 0x02, ATA SMART data).
+//
+// Every method returns plain text lines "key=value". The PowerShell side
+// parses those lines, so a value that this code did not read is simply
+// absent and never invented here.
+public static class DriverToolSmart
+{
+    const uint GENERIC_READ = 0x80000000;
+    const uint FILE_SHARE_READ = 0x00000001;
+    const uint FILE_SHARE_WRITE = 0x00000002;
+    const uint OPEN_EXISTING = 3;
+    const uint METHOD_BUFFERED = 0;
+    const uint FILE_READ_ACCESS = 1;
+    const uint FILE_WRITE_ACCESS = 2;
+
+    static uint Ctl(uint device, uint function, uint method, uint access)
+    {
+        return (device << 16) | (access << 14) | (function << 2) | method;
+    }
+
+    // IOCTL_DISK_BASE is 0x07, IOCTL_STORAGE_BASE is 0x2D (winioctl.h).
+    static readonly uint IOCTL_STORAGE_QUERY_PROPERTY     = Ctl(0x2D, 0x0500, METHOD_BUFFERED, 0);
+    static readonly uint IOCTL_SMART_RECEIVE_DRIVE_DATA   = Ctl(0x07, 0x0012, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS);
+    static readonly uint IOCTL_ATA_PASS_THROUGH           = Ctl(0x07, 0x0041, METHOD_BUFFERED, FILE_READ_ACCESS | FILE_WRITE_ACCESS);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security,
+                                     uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(IntPtr handle, uint code, byte[] inBuffer, int inSize,
+                                       byte[] outBuffer, int outSize, out int returned, IntPtr overlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool CloseHandle(IntPtr handle);
+
+    // STORAGE_PROPERTY_QUERY, followed by STORAGE_PROTOCOL_SPECIFIC_DATA in
+    // the same input buffer. Both are fixed size, so the offsets are stable.
+    const int PROPERTY_QUERY_SIZE = 8;
+    const int PROTOCOL_DATA_SIZE = 40;
+    const int DESCRIPTOR_HEADER = 8;      // ULONG Version; ULONG Size;
+
+    const uint STORAGE_PROPERTY_ID_17 = 17;   // StorageDeviceProtocolSpecificProperty
+    const uint STORAGE_PROPERTY_ID_49 = 49;   // same property in older headers
+    const uint STORAGE_PROPERTY_ID_16 = 16;   // StorageAdapterProtocolSpecificProperty: the same log page through the controller
+    const uint PROPERTY_STANDARD_QUERY = 0;
+    const uint PROTOCOL_TYPE_NVME = 3;
+    const uint NVME_DATA_TYPE_LOG_PAGE = 2;
+    const uint NVME_HEALTH_LOG_PAGE = 0x02;
+    const int NVME_LOG_SIZE = 512;
+
+    // ------------------------------------------------------------------
+    // public entry point: read the drive behind \\.\PhysicalDriveN
+    // ------------------------------------------------------------------
+    public static string Read(int diskNumber)
+    {
+        StringBuilder log = new StringBuilder();
+        IntPtr h = IntPtr.Zero;
+        string device = @"\\.\PhysicalDrive" + diskNumber.ToString();
+        try
+        {
+            h = CreateFileW(device, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                            IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+            if (h == IntPtr.Zero || h == new IntPtr(-1))
+            {
+                int err = Marshal.GetLastWin32Error();
+                return "path=none\nstage=open\nerror=" + err + "\n";
+            }
+
+            string nvme = TryNvme(h, log);
+            if (nvme != null) { return "path=NVMe\n" + nvme + "log=" + OneLine(log.ToString()) + "\n"; }
+
+            string ata = TryAta(h, log);
+            if (ata != null) { return "path=ATA\n" + ata + "log=" + OneLine(log.ToString()) + "\n"; }
+
+            return "path=none\nstage=both\nerror=" + OneLine(log.ToString()) + "\n";
+        }
+        catch (Exception ex)
+        {
+            return "path=none\nstage=exception\nerror=" + OneLine(ex.GetType().Name + ": " + ex.Message) + "\n";
+        }
+        finally
+        {
+            if (h != IntPtr.Zero && h != new IntPtr(-1)) { try { CloseHandle(h); } catch { } }
+        }
+    }
+
+    static string OneLine(string s)
+    {
+        if (s == null) return "";
+        return s.Replace("\r", " ").Replace("\n", " ").Replace("|", "/").Trim();
+    }
+
+    // ------------------------------------------------------------------
+    // NVMe: IOCTL_STORAGE_QUERY_PROPERTY + StorageDeviceProtocolSpecificProperty
+    // ------------------------------------------------------------------
+    static string TryNvme(IntPtr h, StringBuilder log)
+    {
+        uint[] ids = new uint[] { STORAGE_PROPERTY_ID_17, STORAGE_PROPERTY_ID_49, STORAGE_PROPERTY_ID_16 };
+        foreach (uint id in ids)
+        {
+            byte[] inBuf = new byte[PROPERTY_QUERY_SIZE + PROTOCOL_DATA_SIZE];
+            WriteU32(inBuf, 0, id);
+            WriteU32(inBuf, 4, PROPERTY_STANDARD_QUERY);
+            int pd = PROPERTY_QUERY_SIZE;
+            WriteU32(inBuf, pd + 0, PROTOCOL_TYPE_NVME);
+            WriteU32(inBuf, pd + 4, NVME_DATA_TYPE_LOG_PAGE);
+            WriteU32(inBuf, pd + 8, NVME_HEALTH_LOG_PAGE);
+            WriteU32(inBuf, pd + 12, 0);
+            WriteU32(inBuf, pd + 16, PROTOCOL_DATA_SIZE);
+            WriteU32(inBuf, pd + 20, NVME_LOG_SIZE);
+            WriteU32(inBuf, pd + 24, 0);
+
+            int outSize = DESCRIPTOR_HEADER + PROTOCOL_DATA_SIZE + NVME_LOG_SIZE;
+            byte[] outBuf = new byte[outSize];
+            int returned = 0;
+            bool ok = DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, inBuf, inBuf.Length,
+                                      outBuf, outBuf.Length, out returned, IntPtr.Zero);
+            if (!ok)
+            {
+                log.Append("query" + id.ToString() + "=err" + Marshal.GetLastWin32Error() + ";");
+                continue;
+            }
+            int dataOffset = DESCRIPTOR_HEADER + (int)ReadU32(outBuf, DESCRIPTOR_HEADER + 16);
+            int dataLength = (int)ReadU32(outBuf, DESCRIPTOR_HEADER + 20);
+            if (dataOffset < DESCRIPTOR_HEADER + PROTOCOL_DATA_SIZE || dataOffset >= outBuf.Length)
+            {
+                dataOffset = DESCRIPTOR_HEADER + PROTOCOL_DATA_SIZE;
+            }
+            if (dataLength <= 0 || dataLength > NVME_LOG_SIZE) { dataLength = NVME_LOG_SIZE; }
+            if (dataOffset + dataLength > outBuf.Length) { dataLength = outBuf.Length - dataOffset; }
+            if (dataLength < 168)
+            {
+                log.Append("query" + id.ToString() + "=short" + dataLength.ToString() + ";");
+                continue;
+            }
+            byte[] page = new byte[dataLength];
+            Array.Copy(outBuf, dataOffset, page, 0, dataLength);
+            string body = ParseNvme(page);
+            if (body.Length == 0) { log.Append("query" + id.ToString() + "=empty;"); continue; }
+            log.Append("query" + id.ToString() + "=ok;");
+            return "property=" + id.ToString() + "\n" + body;
+        }
+        return null;
+    }
+
+    // The NVMe health information log page, 512 bytes, per the NVMe base spec:
+    // byte 0 critical warning, 2-3 composite temperature in Kelvin, 4 available
+    // spare, 6 percentage used, 120-135 power-on hours, 136-151 unsafe
+    // shutdowns, 152-167 media and data integrity errors (all 128 bit, little endian).
+    public static string ParseNvme(byte[] d)
+    {
+        if (d == null || d.Length < 168) { return ""; }
+        StringBuilder sb = new StringBuilder();
+        int tempK = (int)d[2] | ((int)d[3] << 8);
+        if (tempK > 200 && tempK < 400) { sb.Append("temp=" + (tempK - 273).ToString() + "\n"); }
+        sb.Append("spare=" + ((int)d[4]).ToString() + "\n");
+        sb.Append("used=" + ((int)d[6]).ToString() + "\n");
+        ulong poh = ReadU64(d, 120);
+        ulong unsafeShutdowns = ReadU64(d, 136);
+        ulong mediaErrors = ReadU64(d, 152);
+        ulong errorEntries = ReadU64(d, 168 < d.Length ? 168 : 152);
+        if (poh <= 2000000UL) { sb.Append("poh=" + poh.ToString() + "\n"); }
+        sb.Append("unsafe=" + unsafeShutdowns.ToString() + "\n");
+        sb.Append("media=" + mediaErrors.ToString() + "\n");
+        if (d.Length >= 184) { sb.Append("errentries=" + errorEntries.ToString() + "\n"); }
+        // data units read and written: 128 bit counters of 1000 x 512 bytes each
+        ulong unitsRead = ReadU64(d, 24);
+        ulong unitsWritten = ReadU64(d, 40);
+        sb.Append("unitsRead=" + unitsRead.ToString() + "\n");
+        sb.Append("unitsWritten=" + unitsWritten.ToString() + "\n");
+        sb.Append("warning=" + ((int)d[0]).ToString() + "\n");
+        return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------
+    // ATA: SMART READ DATA through the documented disk ioctl, then a
+    // pass-through attempt for drives whose bridge refuses the first.
+    // ------------------------------------------------------------------
+    static string TryAta(IntPtr h, StringBuilder log)
+    {
+        byte[] block = SmartReceive(h, log);
+        if (block == null) { block = AtaPassThrough(h, log); }
+        if (block == null) { return null; }
+        string body = ParseAta(block);
+        if (body.Length == 0) { return null; }
+        return body;
+    }
+
+    static byte[] SmartReceive(IntPtr h, StringBuilder log)
+    {
+        // SENDCMDINPARAMS: cBufferSize, IDEREGS (8), bDriveNumber, bReserved[3],
+        // dwReserved[4], then the data buffer. The fixed part is 32 bytes.
+        const int IN_HEADER = 32;
+        byte[] inBuf = new byte[IN_HEADER + 512];
+        WriteU32(inBuf, 0, 512);          // cBufferSize
+        inBuf[4] = 0xD0;                  // bFeaturesReg: SMART READ DATA
+        inBuf[5] = 0x01;                  // bSectorCountReg
+        inBuf[6] = 0x01;                  // bSectorNumberReg
+        inBuf[7] = 0x4F;                  // bCylLowReg
+        inBuf[8] = 0xC2;                  // bCylHighReg
+        inBuf[9] = 0xA0;                  // bDriveHeadReg
+        inBuf[10] = 0xB0;                 // bCommandReg: SMART
+        inBuf[11] = 0x00;
+        inBuf[12] = 0x00;                 // bDriveNumber
+
+        // SENDCMDOUTPARAMS: cBufferSize (4) + DRIVERSTATUS (12) + data
+        const int OUT_HEADER = 16;
+        byte[] outBuf = new byte[OUT_HEADER + 512];
+        int returned = 0;
+        bool ok = DeviceIoControl(h, IOCTL_SMART_RECEIVE_DRIVE_DATA, inBuf, inBuf.Length,
+                                  outBuf, outBuf.Length, out returned, IntPtr.Zero);
+        if (!ok)
+        {
+            log.Append("smartReceive=err" + Marshal.GetLastWin32Error() + ";");
+            return null;
+        }
+        if (returned < OUT_HEADER + 512) { log.Append("smartReceive=short" + returned.ToString() + ";"); return null; }
+        if (outBuf[4] != 0) { log.Append("smartReceive=driver" + ((int)outBuf[4]).ToString() + ";"); return null; }
+        byte[] block = new byte[512];
+        Array.Copy(outBuf, OUT_HEADER, block, 0, 512);
+        log.Append("smartReceive=ok;");
+        return block;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct ATA_PASS_THROUGH_EX
+    {
+        public ushort Length;
+        public ushort AtaFlags;
+        public byte PathId;
+        public byte TargetId;
+        public byte Lun;
+        public byte ReservedAsUchar;
+        public uint DataTransferLength;
+        public uint TimeOutValue;
+        public uint ReservedAsUlong;
+        public IntPtr DataBufferOffset;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+        public byte[] PreviousTaskFile;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 8)]
+        public byte[] CurrentTaskFile;
+    }
+
+    static byte[] AtaPassThrough(IntPtr h, StringBuilder log)
+    {
+        int structSize = Marshal.SizeOf(typeof(ATA_PASS_THROUGH_EX));
+        byte[] buf = new byte[structSize + 512];
+        ATA_PASS_THROUGH_EX apt = new ATA_PASS_THROUGH_EX();
+        apt.Length = (ushort)structSize;
+        apt.AtaFlags = 0x02;                 // ATA_FLAGS_DATA_IN
+        apt.DataTransferLength = 512;
+        apt.TimeOutValue = 10;
+        apt.DataBufferOffset = new IntPtr(structSize);
+        apt.PreviousTaskFile = new byte[8];
+        apt.CurrentTaskFile = new byte[8];
+        apt.CurrentTaskFile[0] = 0x01;       // Features
+        apt.CurrentTaskFile[1] = 0x01;       // Sector count
+        apt.CurrentTaskFile[2] = 0x01;       // Sector number
+        apt.CurrentTaskFile[3] = 0x4F;       // Cylinder low
+        apt.CurrentTaskFile[4] = 0xC2;       // Cylinder high
+        apt.CurrentTaskFile[5] = 0xA0;       // Drive/head
+        apt.CurrentTaskFile[6] = 0xB0;       // Command: SMART
+        IntPtr p = Marshal.AllocHGlobal(structSize);
+        try
+        {
+            Marshal.StructureToPtr(apt, p, false);
+            Marshal.Copy(p, buf, 0, structSize);
+        }
+        finally { Marshal.FreeHGlobal(p); }
+
+        int returned = 0;
+        bool ok = DeviceIoControl(h, IOCTL_ATA_PASS_THROUGH, buf, buf.Length,
+                                  buf, buf.Length, out returned, IntPtr.Zero);
+        if (!ok)
+        {
+            log.Append("ataPassThrough=err" + Marshal.GetLastWin32Error() + ";");
+            return null;
+        }
+        if (returned < structSize + 512) { log.Append("ataPassThrough=short" + returned.ToString() + ";"); return null; }
+        byte[] block = new byte[512];
+        Array.Copy(buf, structSize, block, 0, 512);
+        log.Append("ataPassThrough=ok;");
+        return block;
+    }
+
+    // 512 byte ATA SMART READ DATA block: revision (2 bytes), then 30 entries of
+    // 12 bytes: id, flags (2), value, worst, raw (6 bytes, little endian).
+    public static string ParseAta(byte[] d)
+    {
+        if (d == null || d.Length < 362) { return ""; }
+        int poh = -1;
+        int a5 = -1, a187 = -1, a188 = -1, a197 = -1, a198 = -1;
+        for (int i = 0; i < 30; i++)
+        {
+            int p = 2 + (i * 12);
+            int id = d[p];
+            if (id == 0) { continue; }
+            long raw = ReadU48(d, p + 5);
+            if (id == 9) { poh = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+            else if (id == 5) { a5 = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+            else if (id == 187) { a187 = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+            else if (id == 188) { a188 = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+            else if (id == 197) { a197 = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+            else if (id == 198) { a198 = (int)(raw > int.MaxValue ? int.MaxValue : raw); }
+        }
+        StringBuilder sb = new StringBuilder();
+        if (poh >= 0) { sb.Append("poh=" + poh.ToString() + "\n"); }
+        if (a5 >= 0) { sb.Append("reallocated=" + a5.ToString() + "\n"); }
+        if (a187 >= 0) { sb.Append("reportedUncorrectable=" + a187.ToString() + "\n"); }
+        if (a188 >= 0) { sb.Append("commandTimeout=" + a188.ToString() + "\n"); }
+        if (a197 >= 0) { sb.Append("pendingSectors=" + a197.ToString() + "\n"); }
+        if (a198 >= 0) { sb.Append("offlineUncorrectable=" + a198.ToString() + "\n"); }
+        return sb.ToString();
+    }
+
+    // ------------------------------------------------------------------
+    static void WriteU32(byte[] b, int o, uint v)
+    {
+        b[o] = (byte)(v & 0xFF); b[o + 1] = (byte)((v >> 8) & 0xFF);
+        b[o + 2] = (byte)((v >> 16) & 0xFF); b[o + 3] = (byte)((v >> 24) & 0xFF);
+    }
+
+    static uint ReadU32(byte[] b, int o)
+    {
+        return (uint)(b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24));
+    }
+
+    static ulong ReadU64(byte[] b, int o)
+    {
+        if (o + 8 > b.Length) { return 0; }
+        ulong v = 0;
+        for (int i = 7; i >= 0; i--) { v = (v << 8) | b[o + i]; }
+        return v;
+    }
+
+    static long ReadU48(byte[] b, int o)
+    {
+        if (o + 6 > b.Length) { return 0; }
+        long v = 0;
+        for (int i = 5; i >= 0; i--) { v = (v << 8) | b[o + i]; }
+        return v;
+    }
+}
+
+'@
+$script:SmartState = ''
+
+function Initialize-SmartType {
+    # Compiles once per run. Returns '' when it is ready, or the reason it is not.
+    if ($script:SmartState -eq 'ok') { return '' }
+    if ($script:SmartState) { return $script:SmartState }
+    try {
+        $have = $false
+        try { if ('DriverToolSmart' -as [type]) { $have = $true } } catch { $have = $false }
+        if (-not $have) {
+            Add-Type -TypeDefinition $script:SmartSource -Language CSharp -ErrorAction Stop
+        }
+        $script:SmartState = 'ok'
+        return ''
+    } catch {
+        $msg = ''
+        try { $msg = (Get-OneLine $_.Exception.Message) } catch { $msg = 'unknown error' }
+        $script:SmartState = $msg
+        Log-Line ('smart: the direct read could not be prepared: ' + $msg)
+        return $msg
+    }
+}
+
+function Convert-SmartLines {
+    # "key=value" lines into a map. An absent key means this code did not read it.
+    param([string]$Text)
+    $h = @{}
+    if (-not $Text) { return $h }
+    foreach ($ln in ($Text -split "`n")) {
+        $t = ([string]$ln).Trim()
+        if (-not $t) { continue }
+        $i = $t.IndexOf('=')
+        if ($i -lt 1) { continue }
+        $k = $t.Substring(0, $i).Trim()
+        $v = $t.Substring($i + 1).Trim()
+        if ($k) { $h[$k] = $v }
+    }
+    return $h
+}
+
+function Invoke-DriveSmartRead {
+    param([int]$DiskNumber)
+
+    $out = @{ path = 'none'; values = @{}; error = ''; log = ''; property = 0; stage = ''; prepared = $true }
+    $why = Initialize-SmartType
+    if ($why) { $out.error = $why; $out.prepared = $false; return $out }
+    if ($DiskNumber -lt 0) { $out.error = 'the disk number is not known'; return $out }
+    $raw = ''
+    try {
+        $raw = [string][DriverToolSmart]::Read($DiskNumber)
+    } catch {
+        $msg = ''
+        try { $msg = (Get-OneLine $_.Exception.Message) } catch { $msg = 'unknown error' }
+        $out.error = $msg
+        Log-Line ('smart: reading drive ' + [string]$DiskNumber + ' failed: ' + $msg)
+        return $out
+    }
+    $map = Convert-SmartLines $raw
+    $out.values = $map
+    if ($map.ContainsKey('path')) { $out.path = [string]$map['path'] }
+    if ($map.ContainsKey('error')) { $out.error = [string]$map['error'] }
+    if ($map.ContainsKey('stage')) { $out.stage = [string]$map['stage'] }
+    if ($map.ContainsKey('log')) { $out.log = [string]$map['log'] }
+    if ($map.ContainsKey('property')) { try { $out.property = [int]$map['property'] } catch { $out.property = 0 } }
+    Log-Line ('smart: drive ' + [string]$DiskNumber + ' -> path ' + [string]$out.path + '; ' + [string]$out.log)
+    return $out
+}
+
+function Get-DriveProbePath {
+    try { return (Join-Path (Get-DataDir) 'DriverTool.driveprobe.json') } catch { return '' }
+}
+
+function Save-DriveProbe {
+    # Run by the copy that has no administrator rights, right before it asks
+    # Windows for them. It records what the Windows counters gave at that
+    # moment, so the elevated run can show both answers.
+    $path = Get-DriveProbePath
+    if (-not $path) { return }
+    $rec = @{
+        when = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        elevated = $false
+        path = 'Get-StorageReliabilityCounter'
+        disk = -1
+        model = ''
+        values = @{}
+        error = ''
+        note = ''
+    }
+    try { $rec.elevated = (Test-Admin) } catch { $rec.elevated = $false }
+    try {
+        $d = $null
+        try { $d = @(Get-PhysicalDisk -ErrorAction Stop) | Select-Object -First 1 } catch { $d = $null }
+        if ($null -ne $d) {
+            try { $rec.disk = [int]$d.DeviceId } catch { $rec.disk = -1 }
+            $rec.model = [string]$d.FriendlyName
+            $rc = $null
+            try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch {
+                $rc = $null
+                try { $rec.error = (Get-OneLine $_.Exception.Message) } catch { $rec.error = 'error' }
+            }
+            if ($null -ne $rc) {
+                foreach ($pair in @(@('powerOn', 'PowerOnHours'), @('readErrors', 'ReadErrorsTotal'), @('writeErrors', 'WriteErrorsTotal'), @('readErrorsUnc', 'ReadErrorsUncorrected'), @('writeErrorsUnc', 'WriteErrorsUncorrected'), @('wear', 'Wear'), @('temp', 'Temperature'))) {
+                    $v = $null
+                    try { $v = $rc.($pair[1]) } catch { $v = $null }
+                    if ($null -ne $v -and [string]$v -ne '') { $rec.values[$pair[0]] = [string]$v }
+                }
+            }
+        } else {
+            $rec.note = 'no physical disk was reported'
+        }
+    } catch {
+        try { $rec.error = (Get-OneLine $_.Exception.Message) } catch { $rec.error = 'error' }
+    }
+    try {
+        $json = ($rec | ConvertTo-Json -Depth 4)
+        [System.IO.File]::WriteAllText($path, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Log-Line ('administrator: recorded what the counters gave before asking for rights: ' + [string]($rec.values.Count) + ' value(s)')
+    } catch { }
+}
+
+function Read-DriveProbe {
+    # The recorded non-elevated attempt, when it is recent enough to be this run.
+    $path = Get-DriveProbePath
+    if (-not $path) { return $null }
+    if (-not (Test-Path -LiteralPath $path)) { return $null }
+    $rec = $null
+    try {
+        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        if ($raw -and $raw.Trim()) { $rec = ($raw | ConvertFrom-Json) }
+    } catch { $rec = $null }
+    if ($null -eq $rec) { return $null }
+    $when = $null
+    try { $when = [datetime]::Parse([string]$rec.when) } catch { $when = $null }
+    if ($null -eq $when) { return $null }
+    try { if (((Get-Date) - $when).TotalMinutes -gt 45) { return $null } } catch { return $null }
+    $h = @{ when = $when; elevated = $false; model = ''; disk = -1; values = @{}; error = ''; note = '' }
+    try { $h.elevated = [bool]$rec.elevated } catch { $h.elevated = $false }
+    try { $h.model = [string]$rec.model } catch { $h.model = '' }
+    try { $h.disk = [int]$rec.disk } catch { $h.disk = -1 }
+    try { $h.error = [string]$rec.error } catch { $h.error = '' }
+    try { $h.note = [string]$rec.note } catch { $h.note = '' }
+    try { foreach ($pr in $rec.values.PSObject.Properties) { $h.values[[string]$pr.Name] = [string]$pr.Value } } catch { }
+    return $h
+}
+
+function Get-ProbeSummary {
+    # One short line about what the non-elevated attempt returned.
+    param($Probe)
+    if ($null -eq $Probe) { return '' }
+    $parts = New-Object System.Collections.ArrayList
+    $labels = @(@('powerOn', 'cd.powerOn'), @('readErrors', 'cd.readErr'), @('writeErrors', 'cd.writeErr'))
+    foreach ($pair in $labels) {
+        $v = ''
+        try { if ($Probe.values.ContainsKey($pair[0])) { $v = [string]$Probe.values[$pair[0]] } } catch { $v = '' }
+        if ($v -ne '') { $null = $parts.Add((T $pair[1]) + ' ' + $v) }
+    }
+    if ($parts.Count -gt 0) { return (@($parts) -join ', ') }
+    $why = [string]$Probe.error
+    if ($why) { return ((T 'cd.pathBlank') + ' (' + $why + ')') }
+    return (T 'cd.pathBlank')
+}
+
 function Get-HealthDisks {
+    param([bool]$Elevated = $false)
+
     $out = New-Object System.Collections.ArrayList
+    $isAdmin = $Elevated
+    try { $isAdmin = (Test-Admin) } catch { $isAdmin = $Elevated }
+    $probe = $null
+    try { $probe = Read-DriveProbe } catch { $probe = $null }
+
     $disks = @()
     try { $disks = @(Get-PhysicalDisk -ErrorAction Stop) } catch { $disks = @() }
+
+    $position = -1
     foreach ($d in $disks) {
+        $position = $position + 1
         $rec = @{
             model = [string]$d.FriendlyName
             media = [string]$d.MediaType
@@ -3183,48 +3909,171 @@ function Get-HealthDisks {
             writeErrors = ''
             powerOn = ''
             verdict = 'ok'
+            elevated = $isAdmin
+            paths = @()
+            extras = @()
+            attempts = @()
         }
         try { $rec.sizeGb = [math]::Round(([double]$d.Size / 1GB), 0) } catch { }
-        $mk = {
-            param($Val, [string]$Src)
-            if ($null -eq $Val -or [string]$Val -eq '') {
-                return (New-HealthValue -Status 'unavailable' -Source $Src -Note (T 'diag.na'))
-            }
-            return (New-HealthValue -Value ([string]$Val) -Source $Src)
-        }
-        $srcCounters = 'Get-StorageReliabilityCounter'
-        $counters = @{}
+        $diskNumber = -1
+        try { $diskNumber = [int]$d.DeviceId } catch { $diskNumber = -1 }
+
+        # ---------------- read 1: the Windows storage counters
+        # Not WMI and not CIM: this is the storage subsystem's own reliability
+        # counters, which is a different path and does carry these values.
+        $counterErr = ''
         $rc = $null
-        $rcError = ''
-        try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch { $rc = $null; $rcError = [string]$_.Exception.Message }
-        if ($rc) {
-            try { $counters['temp'] = (& $mk $rc.Temperature $srcCounters) } catch { $counters['temp'] = (& $mk $null $srcCounters) }
-            try {
-                if ($null -eq $rc.Wear) { $counters['wear'] = (& $mk $null $srcCounters) }
-                else { $counters['wear'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$rc.Wear)) -Source $srcCounters) }
-            } catch { $counters['wear'] = (& $mk $null $srcCounters) }
-            try { $counters['readErrors'] = (& $mk $rc.ReadErrorsTotal $srcCounters) } catch { $counters['readErrors'] = (& $mk $null $srcCounters) }
-            try { $counters['writeErrors'] = (& $mk $rc.WriteErrorsTotal $srcCounters) } catch { $counters['writeErrors'] = (& $mk $null $srcCounters) }
-            try { $counters['powerOn'] = (& $mk $rc.PowerOnHours $srcCounters) } catch { $counters['powerOn'] = (& $mk $null $srcCounters) }
-        } else {
-            $note = (T 'diag.na')
-            if ($rcError) { $note = $note + ' (' + $rcError + ')' }
-            foreach ($k in @('temp', 'wear', 'readErrors', 'writeErrors', 'powerOn')) {
-                $counters[$k] = (New-HealthValue -Status 'unavailable' -Source $srcCounters -Note $note)
+        try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch {
+            $rc = $null
+            try { $counterErr = (Get-OneLine $_.Exception.Message) } catch { $counterErr = 'error' }
+        }
+        $counters = @{}
+        foreach ($k in @('powerOn', 'readErrors', 'writeErrors', 'readErrorsUnc', 'writeErrorsUnc', 'wear', 'temp')) {
+            $counters[$k] = (New-HealthValue -Status 'unavailable' -Source (T 'cd.srcCounters') -Note (T 'st.noValue'))
+        }
+        if ($null -ne $rc) {
+            $pairs = @(
+                @('powerOn', 'PowerOnHours'), @('readErrors', 'ReadErrorsTotal'), @('writeErrors', 'WriteErrorsTotal'),
+                @('readErrorsUnc', 'ReadErrorsUncorrected'), @('writeErrorsUnc', 'WriteErrorsUncorrected'),
+                @('wear', 'Wear'), @('temp', 'Temperature')
+            )
+            foreach ($pair in $pairs) {
+                $v = $null
+                try { $v = $rc.($pair[1]) } catch { $v = $null }
+                if ($null -ne $v -and [string]$v -ne '') {
+                    if ($pair[0] -eq 'wear') {
+                        $counters[$pair[0]] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$v)) -Source (T 'cd.srcCounters'))
+                    } else {
+                        $counters[$pair[0]] = (New-HealthValue -Value ([string]$v) -Source (T 'cd.srcCounters'))
+                    }
+                }
             }
         }
+        $gotCounters = 0
+        foreach ($k in @('powerOn', 'readErrors', 'writeErrors', 'readErrorsUnc', 'writeErrorsUnc', 'wear', 'temp')) {
+            if ([string]$counters[$k].status -eq 'available') { $gotCounters = $gotCounters + 1 }
+        }
+        $rec.paths = @()
+        if ($gotCounters -gt 0) {
+            $rec.paths += @{ name = 'cd.pathCounters'; status = 'ok'; detail = '' }
+        } elseif ($counterErr) {
+            $rec.paths += @{ name = 'cd.pathCounters'; status = 'error'; detail = $counterErr }
+        } else {
+            $rec.paths += @{ name = 'cd.pathCounters'; status = 'blank'; detail = '' }
+        }
+        $rec.attempts += ('Get-StorageReliabilityCounter: ' + $(if ($gotCounters -gt 0) { 'answered ' + [string]$gotCounters + '/7' } elseif ($counterErr) { 'error ' + $counterErr } else { 'no value' }))
+
+        # ---------------- read 2: the drive's own health structures
+        $needDirect = $false
+        foreach ($k in @('powerOn', 'readErrors', 'writeErrors')) {
+            if ([string]$counters[$k].status -ne 'available') { $needDirect = $true }
+        }
+        $smart = $null
+        if ($needDirect) {
+            $smart = Invoke-DriveSmartRead -DiskNumber $diskNumber
+            $sv = $null
+            try { $sv = $smart.values } catch { $sv = $null }
+            $smartPath = ''
+            try { $smartPath = [string]$smart.path } catch { $smartPath = 'none' }
+
+            if ($null -ne $sv -and $smartPath -eq 'NVMe') {
+                if ([string]$counters['powerOn'].status -ne 'available' -and $sv.ContainsKey('poh')) {
+                    $counters['powerOn'] = (New-HealthValue -Value ([string]$sv['poh']) -Source (T 'cd.srcNvme') -Note (T 'cd.nvmeUnit'))
+                }
+                if ([string]$counters['wear'].status -ne 'available' -and $sv.ContainsKey('used')) {
+                    $counters['wear'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$sv['used'])) -Source (T 'cd.srcNvme') -Note (T 'cd.nvmeUnit'))
+                }
+                if ([string]$counters['temp'].status -ne 'available' -and $sv.ContainsKey('temp')) {
+                    $counters['temp'] = (New-HealthValue -Value ([string]$sv['temp']) -Source (T 'cd.srcNvme') -Note (T 'cd.nvmeUnit'))
+                }
+                if ($sv.ContainsKey('media')) {
+                    $rec.extras += @{ label = (T 'cd.mediaErr'); value = [string]$sv['media']; source = (T 'cd.srcNvme') }
+                }
+                if ($sv.ContainsKey('unsafe')) {
+                    $rec.extras += @{ label = (T 'cd.unsafe'); value = [string]$sv['unsafe']; source = (T 'cd.srcNvme') }
+                }
+                # the drive's own data counters: 128 bit counts of 1000 x 512 byte units
+                foreach ($pair in @(@('unitsWritten', 'cd.dataWritten'), @('unitsRead', 'cd.dataRead'))) {
+                    if (-not $sv.ContainsKey($pair[0])) { continue }
+                    $units = 0.0
+                    try { $units = [double]$sv[$pair[0]] } catch { $units = 0 }
+                    if ($units -le 0) { continue }
+                    $tb = ($units * 512000.0) / 1000000000000.0
+                    $txt = ''
+                    try { $txt = $tb.ToString('0.0') } catch { $txt = [string][math]::Round($tb, 1) }
+                    $rec.extras += @{ label = (T $pair[1]); value = ($txt + ' TB'); source = (T 'cd.dataUnit') }
+                }
+                $rec.paths += @{ name = 'cd.pathNvme'; status = 'ok'; detail = '' }
+            } elseif ($null -ne $sv -and $smartPath -eq 'ATA') {
+                if ([string]$counters['powerOn'].status -ne 'available' -and $sv.ContainsKey('poh')) {
+                    $counters['powerOn'] = (New-HealthValue -Value ([string]$sv['poh']) -Source (T-Fmt 'cd.srcAta' @('9')) -Note (T 'cd.ataUnit'))
+                }
+                if ($sv.ContainsKey('reallocated')) { $rec.extras += @{ label = (T 'cd.realloc'); value = [string]$sv['reallocated']; source = (T-Fmt 'cd.srcAta' @('5')) } }
+                if ($sv.ContainsKey('reportedUncorrectable')) { $rec.extras += @{ label = (T 'cd.reported'); value = [string]$sv['reportedUncorrectable']; source = (T-Fmt 'cd.srcAta' @('187')) } }
+                if ($sv.ContainsKey('commandTimeout')) { $rec.extras += @{ label = (T 'cd.cmdTimeout'); value = [string]$sv['commandTimeout']; source = (T-Fmt 'cd.srcAta' @('188')) } }
+                if ($sv.ContainsKey('pendingSectors')) { $rec.extras += @{ label = (T 'cd.pending'); value = [string]$sv['pendingSectors']; source = (T-Fmt 'cd.srcAta' @('197')) } }
+                if ($sv.ContainsKey('offlineUncorrectable')) { $rec.extras += @{ label = (T 'cd.offlineUnc'); value = [string]$sv['offlineUncorrectable']; source = (T-Fmt 'cd.srcAta' @('198')) } }
+                $rec.paths += @{ name = 'cd.pathAta'; status = 'ok'; detail = '' }
+            } else {
+                $why = ''
+                try { $why = [string]$smart.error } catch { $why = '' }
+                if (-not $why) { $why = [string]$smart.stage }
+                $st = 'blank'
+                if ($why) { $st = 'error' }
+                $rec.paths += @{ name = 'cd.pathNvme'; status = $st; detail = $why }
+                $rec.paths += @{ name = 'cd.pathAta'; status = $st; detail = $why }
+            }
+            $rec.attempts += ('DeviceIoControl: path ' + $smartPath + $(if ($smart.log) { '; ' + [string]$smart.log } else { '' }))
+        } else {
+            $rec.attempts += 'DeviceIoControl: not tried, the counters answered'
+        }
+
         $rec['counters'] = $counters
-        $rec['source'] = $srcCounters
+        $rec['smartPath'] = ''
+        try { $rec.smartPath = [string]$smart.path } catch { $rec.smartPath = '' }
         try { $rec.temp = [string]$counters['temp'].value } catch { }
         try { $rec.wear = [string]$counters['wear'].value } catch { }
         try { $rec.readErrors = [string]$counters['readErrors'].value } catch { }
         try { $rec.writeErrors = [string]$counters['writeErrors'].value } catch { }
         try { $rec.powerOn = [string]$counters['powerOn'].value } catch { }
+
+        # ---------------- how many of the numbers are still unknown
+        $missing = 0
+        foreach ($k in @('powerOn', 'readErrors', 'writeErrors')) {
+            if ([string]$counters[$k].status -ne 'available') { $missing = $missing + 1 }
+        }
+        $rec['missing'] = $missing
+        # A missing number is only blamed on missing rights when a read actually
+        # said so. Otherwise it stays "the drive did not answer", never a guess.
+        $rec['needAdmin'] = $false
+        if ($missing -gt 0 -and -not $isAdmin) {
+            $denied = $false
+            if ($counterErr -match '(?i)denied|access|privilege') { $denied = $true }
+            if ($null -ne $smart) {
+                $sStage = ''
+                $sErr = ''
+                try { $sStage = [string]$smart.stage } catch { $sStage = '' }
+                try { $sErr = [string]$smart.error } catch { $sErr = '' }
+                if ($sStage -eq 'open' -and $sErr -eq '5') { $denied = $true }
+            }
+            $rec.needAdmin = $denied
+        }
+
+        # ---------------- the non-elevated attempt, when one was recorded
+        $rec['probe'] = ''
+        $rec['probeNone'] = $false
+        if ($null -ne $probe) {
+            if ([bool]$probe.elevated) { $rec.probeNone = $true }
+            elseif ($position -eq 0 -and ([int]$probe.disk -lt 0 -or [int]$probe.disk -eq $diskNumber)) {
+                $rec['probe'] = (Get-ProbeSummary $probe)
+            }
+        }
+
         $w = -1
         $t = -1
         $re = -1
-        try { if ($rec.wear -ne '') { $w = [int]$rec.wear } } catch { $w = -1 }
-        try { if ($rec.temp -ne '') { $t = [int]$rec.temp } } catch { $t = -1 }
+        try { if ($rec.wear -ne '') { $w = [int](($rec.wear) -replace '[^0-9\-]', '') } } catch { $w = -1 }
+        try { if ($rec.temp -ne '') { $t = [int](($rec.temp) -replace '[^0-9\-]', '') } } catch { $t = -1 }
         try { if ($rec.readErrors -ne '') { $re = [int64]$rec.readErrors } } catch { $re = -1 }
         if ($rec.health -and $rec.health -ne 'Healthy') { $rec.verdict = 'act' }
         elseif ($w -ge 80 -or $t -ge 70 -or $re -gt 0) { $rec.verdict = 'watch' }
@@ -3425,7 +4274,7 @@ function Get-HealthReport {
         errors = $null
         freezes = $null
     }
-    try { $h.disks = Get-HealthDisks } catch { $h.disks = (New-Object System.Collections.ArrayList) }
+    try { $h.disks = Get-HealthDisks -Elevated ([bool]$h.elevated) } catch { $h.disks = (New-Object System.Collections.ArrayList) }
     try { $h.battery = Get-HealthBattery } catch { $h.battery = $null }
     try { $h.memory = Get-HealthMemory } catch { $h.memory = $null }
     try { $h.errors = Get-HealthErrors } catch { $h.errors = $null }
@@ -3457,11 +4306,40 @@ function Format-HealthText {
             $c = $null
             try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
             if ($null -ne $c -and $c.Count -gt 0) {
-                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.temp') $c['temp']))
-                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.wear') $c['wear']))
-                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.powerOn') $c['powerOn']))
-                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.readErr') $c['readErrors']))
-                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.writeErr') $c['writeErrors']))
+                foreach ($pair in @(@('temp', 'diag.temp'), @('wear', 'diag.wear'), @('powerOn', 'diag.powerOn'), @('readErrors', 'diag.readErr'), @('readErrorsUnc', 'diag.readErrUnc'), @('writeErrors', 'diag.writeErr'), @('writeErrorsUnc', 'diag.writeErrUnc'))) {
+                    $v = $c[$pair[0]]
+                    $line = '   ' + (Format-HealthValue (T $pair[1]) $v)
+                    $src = ''
+                    try { if ($null -ne $v -and [string]$v.status -eq 'available') { $src = [string]$v.source } } catch { $src = '' }
+                    if ($src) { $line = $line + '  (' + $src + ')' }
+                    $null = $L.Add((Format-BidiRun $line))
+                }
+                foreach ($x in @($d.extras)) {
+                    if ($null -eq $x) { continue }
+                    $null = $L.Add((Format-BidiRun ('   ' + [string]$x.label + ': ' + [string]$x.value + '  (' + [string]$x.source + ')')))
+                }
+                $missingCount = 0
+                foreach ($pair in @(@('powerOn', 'diag.powerOn'), @('readErrors', 'diag.readErr'), @('writeErrors', 'diag.writeErr'))) {
+                    $v = $c[$pair[0]]
+                    if ($null -eq $v -or [string]$v.status -ne 'available') { $missingCount = $missingCount + 1 }
+                }
+                if ($missingCount -gt 0) {
+                    if ([bool]$d.needAdmin) { $null = $L.Add('   ' + (T 'cd.needAdmin')) }
+                    else { $null = $L.Add('   ' + (T 'cd.noSmart')) }
+                    $triedParts = New-Object System.Collections.ArrayList
+                    foreach ($pp in @($d.paths)) {
+                        if ($null -eq $pp) { continue }
+                        $stText = (T 'cd.pathBlank')
+                        if ([string]$pp.status -eq 'ok') { $stText = (T 'cd.pathOk') }
+                        if ([string]$pp.status -eq 'error') { $stText = (T-Fmt 'cd.pathErr' @([string]$pp.detail)) }
+                        $null = $triedParts.Add((T ([string]$pp.name)) + ': ' + $stText)
+                    }
+                    if ($triedParts.Count -gt 0) { $null = $L.Add((Format-BidiRun ('   ' + ((T 'cd.tried') -f (@($triedParts) -join '; '))))) }
+                }
+                $probeText = ''
+                try { $probeText = [string]$d.probe } catch { $probeText = '' }
+                if ($probeText) { $null = $L.Add((Format-BidiRun ('   ' + ((T 'cd.probeSame') -f $probeText)))) }
+                foreach ($a in @($d.attempts)) { if ([string]$a) { $null = $L.Add((Format-BidiWhole ('   ' + [string]$a))) } }
             } else {
                 $null = $L.Add('   ' + (Format-HealthValue (T 'diag.temp') $null))
             }
@@ -3964,6 +4842,9 @@ function Get-HealthModel {
         $null = $diskMetrics.Add((New-Metric -Value ([string]$d.sizeGb) -Unit (T 'cd.gb') -Label (T 'cd.capacity')))
         $healthWord = Get-HealthWord ([string]$d.health)
         $null = $diskMetrics.Add((New-Metric -Value $healthWord -Unit '' -Label (T 'cd.health')))
+        if ($null -ne $c -and $null -ne $c['powerOn'] -and [string]$c['powerOn'].status -eq 'available') {
+            $null = $diskMetrics.Add((New-Metric -Value ([string]$c['powerOn'].value) -Unit (T 'cd.hours') -Label (T 'cd.powerOn')))
+        }
         if ($null -ne $c -and [string]$c['temp'].status -eq 'available') {
             $null = $diskMetrics.Add((New-Metric -Value ([string]$c['temp'].value) -Unit (T 'cd.celsius') -Label (T 'cd.temp')))
         }
@@ -3975,27 +4856,86 @@ function Get-HealthModel {
             elseif ($wearNum -ge 50) { if ((Get-MetricLevelRank $diskLevel) -lt 2) { $diskLevel = 'warn' } }
         }
         if ([string]$d.health -and [string]$d.health -ne 'Healthy') { $diskLevel = 'bad' }
-        # the counters Windows did not report
-        $missing = New-Object System.Collections.ArrayList
-        foreach ($pair in @(@('powerOn', 'cd.powerOn'), @('readErrors', 'cd.readErr'), @('writeErrors', 'cd.writeErr'))) {
+
+        # Every number with the read that produced it. A number no read
+        # produced is not shown at all, and is counted here.
+        $unknownCount = 0
+        $unknownValues = New-Object System.Collections.ArrayList
+        foreach ($pair in @(@('powerOn', 'cd.powerOn'), @('readErrors', 'cd.readErr'), @('readErrorsUnc', 'cd.readErrUnc'), @('writeErrors', 'cd.writeErr'), @('writeErrorsUnc', 'cd.writeErrUnc'))) {
             $v = $null
             if ($null -ne $c) { $v = $c[$pair[0]] }
-            if ($null -eq $v -or [string]$v.status -ne 'available') {
-                $null = $missing.Add((T $pair[1]))
-            } else {
-                $null = $diskDetails.Add((T $pair[1]) + ': ' + [string]$v.value)
+            if ($null -eq $v -or [string]$v.status -ne 'available') { $unknownCount = $unknownCount + 1; $null = $unknownValues.Add((T $pair[1])); continue }
+            $src = ''
+            try { $src = [string]$v.source } catch { $src = '' }
+            $line = ''
+            if ($src) { $line = ((T 'cd.via') -f ((T $pair[1]) + ': ' + [string]$v.value), $src) }
+            else { $line = (T $pair[1]) + ': ' + [string]$v.value }
+            $null = $diskDetails.Add((Format-BidiRun $line))
+        }
+
+        if ($unknownCount -gt 0) {
+            # The drive's own log answering for one number does not mean it
+            # answered for the others: each missing one is said on its own line,
+            # and the "did not answer" sentence is kept for a drive that gave
+            # nothing at all.
+            $driveRead = $false
+            try { if ([string]$d.smartPath -eq 'NVMe' -or [string]$d.smartPath -eq 'ATA') { $driveRead = $true } } catch { $driveRead = $false }
+            $powerOnKnown = $false
+            try { if ($null -ne $c['powerOn'] -and [string]$c['powerOn'].status -eq 'available') { $powerOnKnown = $true } } catch { $powerOnKnown = $false }
+            if ([bool]$d.needAdmin) {
+                $null = $diskLines.Add((T 'cd.needAdmin'))
+            } elseif (-not $driveRead -and -not $powerOnKnown) {
+                $null = $diskLines.Add((T 'cd.noSmart'))
+            }
+            foreach ($u in $unknownValues) {
+                $null = $diskDetails.Add((Format-BidiRun ($u + ': ' + (T 'cd.unknownValue'))))
+            }
+            # which reads were tried, and what each one gave, so the sentence
+            # above is checkable instead of a claim
+            $tried = New-Object System.Collections.ArrayList
+            foreach ($p in @($d.paths)) {
+                if ($null -eq $p) { continue }
+                $nm = ''
+                try { $nm = (T ([string]$p.name)) } catch { $nm = '' }
+                if (-not $nm) { continue }
+                $stText = (T 'cd.pathBlank')
+                if ([string]$p.status -eq 'ok') { $stText = (T 'cd.pathOk') }
+                if ([string]$p.status -eq 'error') { $stText = (T-Fmt 'cd.pathErr' @([string]$p.detail)) }
+                $null = $tried.Add($nm + ': ' + $stText)
+            }
+            if ($tried.Count -gt 0) {
+                $null = $diskDetails.Add((Format-BidiRun ((T 'cd.tried') -f (@($tried) -join '; '))))
             }
         }
-        if ($missing.Count -gt 0) { $null = $diskLines.Add((T 'cd.directSoon')) }
+
+        # what the drive itself reports beyond the shared numbers
+        foreach ($x in @($d.extras)) {
+            if ($null -eq $x) { continue }
+            $null = $diskDetails.Add((Format-BidiRun ((T 'cd.via') -f ([string]$x.label + ': ' + [string]$x.value), [string]$x.source)))
+        }
+
         if ([string]$d.health) { $diskDetails.Add(((T 'cd.health') + ': ' + (Get-HealthWord ([string]$d.health))))
         }
-        if ($null -ne $c -and [string]$c['temp'].status -eq 'available') {
+        if ($null -ne $c -and $null -ne $c['temp'] -and [string]$c['temp'].status -eq 'available') {
             $null = $diskDetails.Add(((T 'cd.temp') + ': ' + [string]$c['temp'].value + ' ' + (T 'cd.celsius')))
         }
-        if ($null -ne $c -and [string]$c['wear'].status -eq 'available') {
+        if ($null -ne $c -and $null -ne $c['wear'] -and [string]$c['wear'].status -eq 'available') {
             $null = $diskDetails.Add(((T 'cd.wear') + ': ' + [string]$c['wear'].value))
         }
-        $null = $diskDetails.Add((T 'cd.detailsSource') -f 'Get-StorageReliabilityCounter')
+
+        # both attempts, so the difference between them is visible
+        $probeText = ''
+        try { $probeText = [string]$d.probe } catch { $probeText = '' }
+        $probeNone = $false
+        try { $probeNone = [bool]$d.probeNone } catch { $probeNone = $false }
+        if ($probeText) {
+            $null = $diskDetails.Add((Format-BidiRun ((T 'cd.probeSame') -f $probeText)))
+        } elseif ($probeNone) {
+            $null = $diskDetails.Add((T 'cd.probeNone'))
+        }
+        foreach ($a in @($d.attempts)) {
+            if ([string]$a) { $null = $diskDetails.Add((Format-BidiWhole ([string]$a))) }
+        }
         foreach ($d2 in $disks) {
             if ($d2 -eq $d) { continue }
             $null = $diskLines.Add([string]$d2.model + '  ' + [string]$d2.sizeGb + ' ' + (T 'cd.gb') + '  ' + (Get-HealthWord ([string]$d2.health)))
@@ -4232,7 +5172,7 @@ function Get-HealthModel {
     }
 
     # ---------------- the cards, in order
-    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'Get-StorageReliabilityCounter'))
+    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl'))
     $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg'))
     $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory'))
     $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
@@ -5217,6 +6157,30 @@ trap {
         [System.IO.File]::WriteAllText($logPath, ('Driver Tool stopped.' + "`r`n" + $msg + "`r`n`r`nshown-to-user: " + $shown + "`r`n" + [string]$_.ScriptStackTrace))
     } catch { }
     exit 1
+}
+
+# =====================================================================
+# Administrator rights: one test, once, before the window opens and before
+# anything reads a disk. This is the only place that asks. When Windows
+# already started this program with the rights, nothing happens here.
+# =====================================================================
+if ($Mode -eq 'Gui') {
+    Initialize-Log -Role 'elevate'
+    $elev = $null
+    try {
+        $elev = Invoke-SelfElevation -Relaunched:$Relaunched
+    } catch {
+        $why = ''
+        try { $why = (Get-OneLine $_.Exception.Message) } catch { $why = 'unknown error' }
+        $elev = @{ action = 'continue'; why = 'the administrator step failed (' + $why + '), so this copy carries on without the rights' }
+        Log-Line ('administrator: ' + [string]$elev.why)
+    }
+    if ($null -ne $elev) {
+        $why = ''
+        try { $why = [string]$elev.why } catch { $why = '' }
+        if ($why) { Log-Line ('administrator: ' + $why) }
+        if ([string]$elev.action -eq 'relaunch') { exit 0 }
+    }
 }
 
 # =====================================================================
