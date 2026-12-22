@@ -1,0 +1,89 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the version from DriverTool.ps1
+        id: ver
+        shell: powershell
+        run: |
+          $line = Select-String -Path DriverTool.ps1 -Pattern '^\$ScriptVersion\s*=\s*''([0-9]+(?:\.[0-9]+)*)''' | Select-Object -First 1
+          if (-not $line) { throw 'ScriptVersion not found in DriverTool.ps1' }
+          $v = $line.Matches[0].Groups[1].Value
+          $parts = @($v.Split('.'))
+          while ($parts.Count -lt 3) { $parts += '0' }
+          $sem = ($parts[0..2] -join '.')
+          Write-Host "version in script: $v -> release $sem"
+          "semver=$sem" >> $env:GITHUB_OUTPUT
+          "tag=v$sem" >> $env:GITHUB_OUTPUT
+          "filever=$sem.0" >> $env:GITHUB_OUTPUT
+
+      - name: Install ps2exe from the PowerShell Gallery
+        shell: powershell
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module ps2exe -Scope CurrentUser -Force -AllowClobber
+
+      - name: Build DriverTool.exe
+        shell: powershell
+        run: |
+          Import-Module ps2exe
+          Invoke-PS2EXE -inputFile DriverTool.ps1 -outputFile DriverTool.exe -noConsole -sta `
+            -title 'Driver Tool' `
+            -description 'Devices and driver updates from Windows Update' `
+            -product 'Driver Tool' `
+            -version "${{ steps.ver.outputs.filever }}"
+          if (-not (Test-Path DriverTool.exe)) { throw 'ps2exe finished but DriverTool.exe is not there' }
+          Get-Item DriverTool.exe | Select-Object Name, Length
+
+      - name: Package the zip
+        shell: powershell
+        run: |
+          $ver = '${{ steps.ver.outputs.semver }}'
+          New-Item -ItemType Directory -Path stage | Out-Null
+          Copy-Item 'Driver Tool.cmd','DriverTool.ps1','DriverTool.exe','README.txt','README.md' stage
+          Compress-Archive -Path 'stage\*' -DestinationPath "driver-tool-$ver.zip" -Force
+          Get-ChildItem "driver-tool-$ver.zip" | Select-Object Name, Length
+
+      - name: Checksums
+        shell: powershell
+        run: |
+          $ver = '${{ steps.ver.outputs.semver }}'
+          $lines = @()
+          foreach ($f in @('DriverTool.exe', "driver-tool-$ver.zip")) {
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            $lines += "$h  $f"
+          }
+          $lines | Set-Content -Path checksums.txt -Encoding ASCII
+          Get-Content checksums.txt
+
+      - name: Publish the release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ steps.ver.outputs.tag }}'
+          $ver = '${{ steps.ver.outputs.semver }}'
+          $assets = @('DriverTool.exe', "driver-tool-$ver.zip", 'checksums.txt')
+          gh release view $tag 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets --title "Driver Tool $ver" --notes "Driver Tool $ver. DriverTool.exe is unsigned, so Windows may warn the first time it runs. driver-tool-$ver.zip holds the exe with the script and the readme. checksums.txt has the SHA-256 of both."
+          }
+          gh release view $tag --json tagName,url,assets
