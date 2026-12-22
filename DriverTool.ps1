@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.15
+  Driver Tool 1.16
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -44,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.15'
+$ScriptVersion = '1.16'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -468,7 +468,7 @@ $script:Str['cd.notRun'] = @{ en = 'Not run yet'; ar = 'لسه ماتشغلتش'
 $script:Str['cd.hours'] = @{ en = 'h'; ar = 'ساعة' }
 $script:Str['cd.years'] = @{ en = 'y'; ar = 'سنة' }
 $script:Str['cd.disksNote'] = @{ en = 'Windows reports what it reports; the rest is marked honestly.'; ar = 'ويندوز بيبلّغ عن اللي بيبلّغ عنه؛ والباقي مكتوب بصراحة.' }
-$script:Str['cd.directSoon'] = @{ en = 'Power-on hours and error counts are not reported by Windows for this drive. A direct read from the drive itself is not in this version.'; ar = 'ساعات التشغيل وعدد الأخطاء ويندوز مابلّغش عنهم للقرص ده. القراءة المباشرة من القرص نفسه مش في النسخة دي.' }
+$script:Str['cd.directSoon'] = @{ en = 'This drive did not answer when the tool asked the storage subsystem for its power-on hours and error counts. Reading the drive directly is not in this version, so these stay unknown rather than guessed.'; ar = 'القرص ده ماردش لما الأداة سألت نظام التخزين عن ساعات التشغيل وعدد الأخطاء. القراءة المباشرة من القرص نفسه مش في النسخة دي، فالقيم دي بتفضل مجهولة بدل ما تتخمّن.' }
 $script:Str['cd.noBattery'] = @{ en = 'No battery on this PC.'; ar = 'مفيش بطارية على الكمبيوتر ده.' }
 $script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'شايلة سعتها الأصلية.' }
 $script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'فقدت جزء من سعتها.' }

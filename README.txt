@@ -1,4 +1,4 @@
-﻿Driver Tool 1.15
+﻿Driver Tool 1.16
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,12 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.16
+- The disks card no longer claims Windows does not report power-on hours and
+  error counts. It says what actually happened: the drive did not answer when the
+  tool asked the storage subsystem, the direct read is not in this version, and
+  the values stay unknown rather than guessed.
 
 What is new in 1.15
 - The evidence in the health window is open from the start, so nothing has to be
@@ -227,7 +233,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.15.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.16.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 
