@@ -43,20 +43,34 @@ jobs:
         shell: powershell
         run: |
           Import-Module ps2exe
-          Invoke-PS2EXE -inputFile DriverTool.ps1 -outputFile DriverTool.exe -noConsole -sta `
-            -title 'Driver Tool' `
-            -description 'Devices and driver updates from Windows Update' `
-            -product 'Driver Tool' `
-            -version "${{ steps.ver.outputs.filever }}"
-          if (-not (Test-Path DriverTool.exe)) { throw 'ps2exe finished but DriverTool.exe is not there' }
-          Get-Item DriverTool.exe | Select-Object Name, Length
+          $exe = @{
+            inputFile   = 'DriverTool.ps1'
+            outputFile  = 'DriverTool.exe'
+            noConsole   = $true
+            sta         = $true
+            title       = 'Driver Tool'
+            description = 'Devices, drivers and fixes for this Windows PC'
+            product     = 'Driver Tool'
+            version     = '${{ steps.ver.outputs.filever }}'
+          }
+          if (Test-Path 'DriverTool.ico') {
+            $exe['iconFile'] = (Resolve-Path 'DriverTool.ico').Path
+            Write-Host 'using DriverTool.ico as the exe icon'
+          } else {
+            Write-Host 'no DriverTool.ico in the repo, building without an icon'
+          }
+          Invoke-PS2EXE @exe
+          if (-not (Test-Path 'DriverTool.exe')) { throw 'ps2exe finished but DriverTool.exe is not there' }
+          Get-Item 'DriverTool.exe' | Select-Object Name, Length
 
       - name: Package the zip
         shell: powershell
         run: |
           $ver = '${{ steps.ver.outputs.semver }}'
           New-Item -ItemType Directory -Path stage | Out-Null
-          Copy-Item 'Driver Tool.cmd','DriverTool.ps1','DriverTool.exe','README.txt','README.md' stage
+          $files = @('Driver Tool.cmd','DriverTool.ps1','DriverTool.exe','README.txt','README.md')
+          foreach ($extra in @('DriverTool.ico','Build exe.cmd')) { if (Test-Path $extra) { $files += $extra } }
+          Copy-Item $files stage
           Compress-Archive -Path 'stage\*' -DestinationPath "driver-tool-$ver.zip" -Force
           Get-ChildItem "driver-tool-$ver.zip" | Select-Object Name, Length
 
