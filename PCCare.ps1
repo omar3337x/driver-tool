@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.19.1
+  PC Care 1.19.2
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.19.1'
+$ScriptVersion = '1.19.2'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -76,7 +76,7 @@ $script:Str = @{
     'btn.selectAll'           = @{ en = 'Select all'; ar = 'اختار الكل' }
     'btn.clearAll'            = @{ en = 'Clear all'; ar = 'شيل الاختيار' }
     'btn.backup'              = @{ en = 'Back up drivers'; ar = 'نسخة احتياطية للدرايفرات' }
-    'btn.fixAll'              = @{ en = 'Fix all safe'; ar = 'إصلاح الآمن' }
+    'btn.fixAll'              = @{ en = 'Fix the safe ones'; ar = 'صلّح اللي آمن' }
     'btn.log'                 = @{ en = 'View log'; ar = 'اللوج' }
     'btn.report'              = @{ en = 'Open report'; ar = 'التقرير' }
     'btn.close'               = @{ en = 'Close'; ar = 'إغلاق' }
@@ -7106,13 +7106,13 @@ $null = $cmbFilter.Items.Add((T 'filter.problems'))
 $cmbFilter.SelectedIndex = 0
 $grpDevices.Controls.Add($cmbFilter)
 
-$btnFixAll = New-UiButton -Text (T 'btn.fixAll') -X 348 -Y 40 -W 120 -H 26
+$btnFixAll = New-UiButton -Text (T 'btn.fixAll') -X 348 -Y 40 -W 150 -H 26
 $grpDevices.Controls.Add($btnFixAll)
 
 $lblDevHint = New-Object System.Windows.Forms.Label
 $lblDevHint.Text = (T 'hint.rightClick')
 $lblDevHint.ForeColor = $uiCol.muted
-$lblDevHint.Location = New-Object System.Drawing.Point(478, 45)
+$lblDevHint.Location = New-Object System.Drawing.Point(508, 45)
 $lblDevHint.AutoSize = $true
 $grpDevices.Controls.Add($lblDevHint)
 
@@ -7121,7 +7121,7 @@ $grpDevices.Controls.Add($btnBackup)
 
 $lvDevices = New-Object System.Windows.Forms.ListView
 $lvDevices.Location = New-Object System.Drawing.Point(16, 74)
-$lvDevices.Size = New-Object System.Drawing.Size(916, 200)
+$lvDevices.Size = New-Object System.Drawing.Size(916, 220)
 $lvDevices.View = 'Details'
 $lvDevices.FullRowSelect = $true
 $lvDevices.GridLines = $false
@@ -7129,12 +7129,11 @@ $lvDevices.MultiSelect = $false
 $lvDevices.HideSelection = $false
 $lvDevices.HeaderStyle = 'Nonclickable'
 $lvDevices.BorderStyle = 'FixedSingle'
-$null = $lvDevices.Columns.Add((T 'col.device'), 260)
-$null = $lvDevices.Columns.Add((T 'col.class'), 110)
+$null = $lvDevices.Columns.Add((T 'col.device'), 380)
 $null = $lvDevices.Columns.Add((T 'col.status'), 200)
 $null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
 $null = $lvDevices.Columns.Add((T 'col.date'), 90)
-$null = $lvDevices.Columns.Add((T 'col.provider'), 146)
+$null = $lvDevices.Columns.Add((T 'col.provider'), 136)
 $grpDevices.Controls.Add($lvDevices)
 
 $menuDev = New-Object System.Windows.Forms.ContextMenuStrip
@@ -7148,6 +7147,11 @@ $miCopy = New-Object System.Windows.Forms.ToolStripMenuItem
 $miCopy.Text = (T 'menu.copy')
 $null = $menuDev.Items.Add($miCopy)
 $lvDevices.ContextMenuStrip = $menuDev
+
+if ($arUi) {
+    try { $lvDevices.RightToLeft = 'Yes' } catch { }
+    try { $lvUpdates.RightToLeft = 'Yes' } catch { }
+}
 
 # ---- report tab: one page, two ways to it
 $tabReport = $script:UiPanels['report']
@@ -7195,7 +7199,7 @@ $footerLine.BackColor = $uiCol.line
 $footer.Controls.Add($footerLine)
 
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = (T 'status.starting')
+$lblStatus.Text = ''
 $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblStatus.Location = New-Object System.Drawing.Point(20, 10)
@@ -8862,7 +8866,6 @@ function Fill-DeviceList {
         if (-not $why -and $withUpdate.ContainsKey([string]$d.Name)) { $why = (T 'dev.whyUpdate') }
         if ($why) { $statusCell = $why }
         $it = New-Object System.Windows.Forms.ListViewItem([string]$d.Name)
-        $null = $it.SubItems.Add([string]$d.Class)
         $null = $it.SubItems.Add($statusCell)
         $null = $it.SubItems.Add([string]$d.Version)
         $null = $it.SubItems.Add([string]$d.Date)

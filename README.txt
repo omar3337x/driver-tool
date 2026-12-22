@@ -1,4 +1,4 @@
-﻿PC Care 1.19.1
+﻿PC Care 1.19.2
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,17 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.19.2
+- The device list lost its "Class" column. SCSIAdapter and MEDIA tell a person
+  nothing he can act on; the row keeps the device name, what is wrong in words,
+  the driver, the date and the maker.
+- In Arabic the tables now read right to left, headers and values the same way
+  round, instead of a header on one side of a column and its value on the other.
+- The footer starts empty instead of saying "Starting..." over a screen that is
+  already full. The first real status line replaces it as soon as one exists.
+- "Fix all safe" is now "Fix the safe ones", which says what the button does.
+- The device list fills its card, so there is no band of empty card under it.
 
 What is new in 1.19.1
 - Three fixes found by drawing the window from the code before anyone opened it.
