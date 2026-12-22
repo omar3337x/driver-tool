@@ -1,4 +1,4 @@
-Driver Tool 1.8
+Driver Tool 1.9
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,25 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.9
+- Maintenance window, a new button in the footer, with two things in it.
+  - System files: checks and repairs the Windows image and the system files in
+    the order that works - the image first (DISM RestoreHealth), then the system
+    files (SFC scannow) - and explains the exit code of each step in plain
+    words, because the same number means different things for DISM, SFC and
+    chkdsk. A tick box adds a disk scan first, off by default because it takes
+    several more minutes. It needs administrator rights and says so.
+  - Temporary files: shows what is there, with the size of each place, before
+    anything is deleted. Only a fixed list of places is ever touched, links are
+    never followed out of a folder, files in use are skipped and counted, and
+    the delete only runs for the places you tick and confirm.
+- The report gained a Maintenance section: each step with its command, exit
+  code, plain meaning and result, and what the cleanup removed.
+- Arabic text now isolates every Latin or numeric token inside it (Unicode
+  LRI/PDI), so a stop code never splits across a line and a bracket stays on
+  the side it belongs to. Arabic tables in the report read right to left, with
+  technical cells kept left to right.
 
 What is new in 1.8
 - Freezes and crashes: a new section that reads what Windows itself recorded
@@ -59,6 +78,8 @@ The five things it does
 4. Health check: disks, battery, memory, system errors, and the freezes and
    crashes Windows recorded, with one plain line per finding saying what it
    means.
+5. Maintenance: system file repair with the exit codes explained, and a
+   temporary file cleanup that shows what it will remove first.
 5. Writes an HTML report: every device, what is available, install results, the
    backup, the health check, the log path, and the vendor link for each device.
    The exact model, service tag and main board are at the top so you can find
@@ -132,7 +153,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.8.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.9.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 

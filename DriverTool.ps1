@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.8
+  Driver Tool 1.9
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -21,7 +21,7 @@ param(
     [ValidateSet('','Gui','Worker','Launch','Build')]
     [string]$Mode = '',
 
-    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health')]
+    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health','CleanupScan','CleanupRun','Repair')]
     [string]$WorkerTask = '',
 
     [string]$OutFile = '',
@@ -44,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.8'
+$ScriptVersion = '1.9'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -276,6 +276,97 @@ function Initialize-Language {
     if ($l -eq 'ar') { $script:Lang = 'ar' } else { $script:Lang = 'en' }
 }
 
+
+# =====================================================================
+# Arabic and Latin in one line. Every Latin or numeric token inside an
+# Arabic sentence is wrapped in an isolate (U+2066 ... U+2069), so the
+# token keeps its own direction: a stop code never splits, and a bracket
+# stays on the side it belongs to. Applied where the text is read, not
+# at each place it is shown, so it holds for every string and every
+# value that gets interpolated into one.
+# =====================================================================
+function Format-BidiText {
+    param([string]$Text)
+
+    if (-not $Text) { return $Text }
+    if ($script:Lang -ne 'ar') { return $Text }
+
+    # a {0} placeholder is never touched, or -f could not fill it afterwards
+    $parts = [regex]::Split($Text, '(\{[0-9]+\})')
+    $out = New-Object System.Text.StringBuilder
+    foreach ($part in $parts) {
+        if ($part -eq '') { continue }
+        if ($part -match '^\{[0-9]+\}$') { $null = $out.Append($part); continue }
+        $null = $out.Append((Format-BidiRun $part))
+    }
+    return $out.ToString()
+}
+
+function Format-BidiRun {
+    param([string]$Text)
+
+    if (-not $Text) { return $Text }
+
+    $LRI = [char]0x2066
+    $PDI = [char]0x2069
+    $s = $Text.Replace([string]$LRI, '').Replace([string]$PDI, '')
+    $n = $s.Length
+    if ($n -eq 0) { return $s }
+
+    $techPunct = '._:/\%+#&-'
+    $sb = New-Object System.Text.StringBuilder
+    $i = 0
+    while ($i -lt $n) {
+        $c = $s[$i]
+        $start = -1
+        $end = -1
+
+        # a bracketed group that holds only Latin, digits or punctuation
+        if ($c -eq '(') {
+            $j = $i + 1
+            while ($j -lt $n -and $s[$j] -eq ' ') { $j = $j + 1 }
+            if ($j -lt $n -and [char]::IsLetterOrDigit($s[$j]) -and [int]$s[$j] -lt 0x0590) {
+                $k = $s.IndexOf(')', $j)
+                if ($k -gt 0 -and ($k - $i) -le 60) {
+                    $inner = $s.Substring($i, $k - $i + 1)
+                    if (-not [regex]::IsMatch($inner, '[\u0600-\u06FF]')) {
+                        $start = $i
+                        $end = $k
+                    }
+                }
+            }
+        }
+
+        # a bare Latin or numeric token
+        if ($start -lt 0) {
+            if ([char]::IsLetterOrDigit($c) -and [int]$c -lt 0x0590) {
+                $start = $i
+                $j = $i
+                while ($j -lt $n) {
+                    $ch = $s[$j]
+                    $ok = ([char]::IsLetterOrDigit($ch) -and [int]$ch -lt 0x0590) -or ($techPunct.IndexOf($ch) -ge 0)
+                    if (-not $ok) { break }
+                    $j = $j + 1
+                }
+                $end = $j - 1
+                # a full stop that ends the sentence is not part of the token
+                if ($end -gt $start -and $s[$end] -eq '.') {
+                    if (($end + 1) -ge $n -or $s[$end + 1] -eq ' ') { $end = $end - 1 }
+                }
+            }
+        }
+
+        if ($start -ge 0 -and $end -ge $start) {
+            $null = $sb.Append($LRI).Append($s.Substring($start, $end - $start + 1)).Append($PDI)
+            $i = $end + 1
+        } else {
+            $null = $sb.Append($c)
+            $i = $i + 1
+        }
+    }
+    return $sb.ToString()
+}
+
 function T {
     param([string]$Key, [string]$Fallback = '')
     $e = $null
@@ -284,17 +375,78 @@ function T {
     $v = [string]$e[$script:Lang]
     if (-not $v) { $v = [string]$e['en'] }
     if (-not $v) { if ($Fallback) { return $Fallback }; return $Key }
-    return $v
+    return (Format-BidiText $v)
 }
 
 function T-Fmt {
     param([string]$Key, [object[]]$Values)
     $t = T $Key
     if ($null -eq $Values -or $Values.Count -eq 0) { return $t }
-    try { return ($t -f $Values) } catch { return $t }
+    $out = $t
+    try { $out = ($t -f $Values) } catch { $out = $t }
+    return (Format-BidiText $out)
 }
 
 function Test-ArabicMode { return ($script:Lang -eq 'ar') }
+
+# ---- maintenance strings ----
+$script:Str['mnt.title'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
+$script:Str['mnt.files'] = @{ en = 'System files'; ar = 'ملفات النظام' }
+$script:Str['mnt.filesNote'] = @{ en = 'Checks and repairs the Windows image and the system files. This can take 10 to 30 minutes and needs administrator rights.'; ar = 'بيفحص ويصلّح صورة ويندوز وملفات النظام. ممكن ياخد من 10 لـ30 دقيقة ومحتاج صلاحيات مسؤول.' }
+$script:Str['mnt.repair'] = @{ en = 'Check and repair'; ar = 'افحص وصلّح' }
+$script:Str['mnt.scanDisk'] = @{ en = 'Also scan the disk first (takes several more minutes)'; ar = 'افحص القرص كمان الأول (بياخد كام دقيقة زيادة)' }
+$script:Str['mnt.temp'] = @{ en = 'Temporary files'; ar = 'الملفات المؤقتة' }
+$script:Str['mnt.tempNote'] = @{ en = 'Shows what is there before anything is deleted. Files in use are skipped, and nothing outside this list is touched.'; ar = 'بيوريك الموجود قبل ما يتمسح أي حاجة. الملفات المستخدمة بتتخطى، ومفيش أي حاجة بره القايمة دي بتتلمس.' }
+$script:Str['mnt.scanTemp'] = @{ en = 'Show what can go'; ar = 'وريّني إيه اللي ينفع يتمسح' }
+$script:Str['mnt.clean'] = @{ en = 'Delete the ticked ones'; ar = 'امسح اللي متعلّم عليه' }
+$script:Str['mnt.running'] = @{ en = 'Working. This can take a while; the lines below are live.'; ar = 'بيشتغل. ممكن ياخد وقت، والسطور اللي تحت بتتحدث لحظياً.' }
+$script:Str['mnt.stop'] = @{ en = 'Stop'; ar = 'وقف' }
+$script:Str['mnt.done'] = @{ en = 'Finished.'; ar = 'خلص.' }
+$script:Str['mnt.stopped'] = @{ en = 'Stopped. Nothing else was run.'; ar = 'اتوقف. مفيش حاجة تانية اتشغلت.' }
+$script:Str['mnt.nothingTicked'] = @{ en = 'Tick at least one item first.'; ar = 'علّم على حاجة واحدة على الأقل الأول.' }
+$script:Str['mnt.confirmClean'] = @{ en = 'Delete {0} from these {1} places?`r`n`r`n{2}`r`nFiles that are in use are skipped. Nothing outside this list is touched.'; ar = 'أمسح {0} من {1} مكان؟`r`n`r`n{2}`r`nالملفات المستخدمة بتتخطى. مفيش أي حاجة بره القايمة دي بتتلمس.' }
+$script:Str['mnt.confirmRepair'] = @{ en = 'This checks the Windows image and the system files, and repairs what it finds. It needs administrator rights and can take 10 to 30 minutes.`r`n`r`nNothing is deleted and no driver is touched. Continue?'; ar = 'ده بيفحص صورة ويندوز وملفات النظام ويصلّح اللي يلاقيه. محتاج صلاحيات مسؤول وممكن ياخد من 10 لـ30 دقيقة.`r`n`r`nمفيش أي حاجة بتتمسح ومفيش درايفر بيتلمس. أكمل؟' }
+$script:Str['mnt.elevate'] = @{ en = 'This needs administrator rights. Windows will ask for permission.'; ar = 'ده محتاج صلاحيات مسؤول. ويندوز هيسألك على الإذن.' }
+$script:Str['mnt.refused'] = @{ en = 'The administrator prompt was refused, so nothing ran.'; ar = 'طلب الصلاحية اترفض، فمفيش أي حاجة اشتغلت.' }
+$script:Str['mnt.empty'] = @{ en = 'Nothing to delete here.'; ar = 'مفيش حاجة تتمسح هنا.' }
+$script:Str['mnt.freed'] = @{ en = 'Deleted {0}, freed {1}. {2} file(s) were in use and were left.'; ar = 'اتمسح {0}، واتحرر {1}. {2} ملف كانوا مستخدمين واتسابوا.' }
+$script:Str['mnt.stepOk'] = @{ en = 'done'; ar = 'خلص' }
+$script:Str['mnt.stepFailed'] = @{ en = 'failed'; ar = 'فشل' }
+$script:Str['mnt.stepSkipped'] = @{ en = 'skipped'; ar = 'اتخطى' }
+$script:Str['mnt.disk'] = @{ en = 'Disk scan'; ar = 'فحص القرص' }
+$script:Str['mnt.dism'] = @{ en = 'Windows image (DISM)'; ar = 'صورة ويندوز (DISM)' }
+$script:Str['mnt.sfc'] = @{ en = 'System files (SFC)'; ar = 'ملفات النظام (SFC)' }
+$script:Str['mnt.cantStart'] = @{ en = 'The maintenance task did not start.'; ar = 'مهمة الصيانة مابدأتش.' }
+$script:Str['mnt.reportTitle'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
+$script:Str['mnt.reportNone'] = @{ en = 'No maintenance was run in this session.'; ar = 'مفيش صيانة اشتغلت في الجلسة دي.' }
+$script:Str['mnt.colStep'] = @{ en = 'Step'; ar = 'الخطوة' }
+$script:Str['mnt.colCode'] = @{ en = 'Exit code'; ar = 'كود الخروج' }
+$script:Str['mnt.colMeaning'] = @{ en = 'What it means'; ar = 'معناه إيه' }
+$script:Str['mnt.colResult'] = @{ en = 'Result'; ar = 'النتيجة' }
+$script:Str['mnt.colItem'] = @{ en = 'Place'; ar = 'المكان' }
+$script:Str['mnt.colSize'] = @{ en = 'Size'; ar = 'الحجم' }
+$script:Str['mnt.colFiles'] = @{ en = 'Files'; ar = 'الملفات' }
+$script:Str['mnt.cleanupTitle'] = @{ en = 'Temporary files deleted'; ar = 'ملفات مؤقتة اتمسحت' }
+$script:Str['mnt.freedLine'] = @{ en = '{0} file(s) deleted, {1} freed, {2} file(s) left because they were in use.'; ar = 'اتمسح {0} ملف، واتحرر {1}، و{2} ملف اتسابوا لأنهم كانوا مستخدمين.' }
+$script:Str['mnt.sizeOf'] = @{ en = '{0} file(s), {1}'; ar = '{0} ملف، {1}' }
+$script:Str['mnt.none'] = @{ en = 'not there on this PC'; ar = 'مش موجود على الكمبيوتر ده' }
+$script:Str['code.chkdsk.0'] = @{ en = 'No problems found.'; ar = 'مفيش مشاكل.' }
+$script:Str['code.chkdsk.1'] = @{ en = 'Problems were found and fixed.'; ar = 'فيه مشاكل اتلقت واتصلحت.' }
+$script:Str['code.chkdsk.2'] = @{ en = 'Cleanup was performed.'; ar = 'اتعمل تنظيف.' }
+$script:Str['code.chkdsk.3'] = @{ en = 'The disk could not be checked.'; ar = 'القرص ماعرفش يتفحص.' }
+$script:Str['code.dism.0'] = @{ en = 'The image is healthy, or was repaired.'; ar = 'الصورة سليمة، أو اتصلحت.' }
+$script:Str['code.dism.3010'] = @{ en = 'Repaired. A restart is needed to finish.'; ar = 'اتصلحت. محتاج ريستارت عشان تكمل.' }
+$script:Str['code.dism.other'] = @{ en = 'DISM reported a problem. The code above is the exact one.'; ar = 'DISM قال فيه مشكلة. الكود اللي فوق هو بالظبط.' }
+$script:Str['code.sfc.0'] = @{ en = 'No integrity violations found.'; ar = 'مفيش أي تلف في ملفات النظام.' }
+$script:Str['code.sfc.1'] = @{ en = 'Violations were found and repaired.'; ar = 'فيه تلف اتلقى واتصلح.' }
+$script:Str['code.sfc.2'] = @{ en = 'SFC could not run.'; ar = 'SFC ماعرفش يشتغل.' }
+$script:Str['code.sfc.3'] = @{ en = 'Some files could not be repaired. The details are in CBS.log.'; ar = 'فيه ملفات ماعرفتش تتصلح. التفاصيل في CBS.log.' }
+$script:Str['code.sfc.other'] = @{ en = 'SFC finished with this code. The details are in CBS.log.'; ar = 'SFC خلص بالكود ده. التفاصيل في CBS.log.' }
+$script:Str['temp.user'] = @{ en = 'Your temporary folder'; ar = 'فولدر الملفات المؤقتة بتاعك' }
+$script:Str['temp.windows'] = @{ en = 'Windows temporary folder'; ar = 'فولدر ويندوز المؤقت' }
+$script:Str['temp.wu'] = @{ en = 'Windows Update downloads (already installed)'; ar = 'تحميلات Windows Update (المثبتة خلاص)' }
+$script:Str['temp.prefetch'] = @{ en = 'Prefetch (Windows rebuilds it)'; ar = 'Prefetch (ويندوز بيعيد بناءه)' }
+$script:Str['temp.do'] = @{ en = 'Delivery Optimization cache'; ar = 'كاش Delivery Optimization' }
 
 $script:BugChecks = @{
     [int64]278 = @{ name = 'VIDEO_TDR_FAILURE'; en = 'The graphics driver stopped responding and Windows could not recover it. Usually a graphics driver or a card that is overheating.'; ar = 'درايفر كارت الشاشة بطل يستجيب وويندوز ماعرفش يرجّعه. غالباً درايفر كارت الشاشة أو الكارت بيسخن.' }
@@ -2288,6 +2440,300 @@ function Invoke-WorkerDeviceFix {
     return $payload
 }
 
+
+# =====================================================================
+# Maintenance: system file repair and temporary files.
+# Nothing here runs by itself. Every step is a button, a confirmation
+# and, where it matters, an exit code explained in plain words.
+# =====================================================================
+function Write-TaskLine {
+    param([string]$Path, [string]$Text)
+    if (-not $Path) { return }
+    try {
+        $line = (Get-Date).ToString('HH:mm:ss') + '  ' + $Text + "`r`n"
+        [System.IO.File]::AppendAllText($Path, $line, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+function Get-ExitMeaning {
+    param([string]$Step, [int]$Code)
+    if ($Step -eq 'chkdsk') {
+        if ($Code -eq 0) { return (T 'code.chkdsk.0') }
+        if ($Code -eq 1) { return (T 'code.chkdsk.1') }
+        if ($Code -eq 2) { return (T 'code.chkdsk.2') }
+        if ($Code -eq 3) { return (T 'code.chkdsk.3') }
+        return (T 'code.dism.other')
+    }
+    if ($Step -eq 'dism') {
+        if ($Code -eq 0) { return (T 'code.dism.0') }
+        if ($Code -eq 3010) { return (T 'code.dism.3010') }
+        return (T 'code.dism.other')
+    }
+    if ($Step -eq 'sfc') {
+        if ($Code -eq 0) { return (T 'code.sfc.0') }
+        if ($Code -eq 1) { return (T 'code.sfc.1') }
+        if ($Code -eq 2) { return (T 'code.sfc.2') }
+        if ($Code -eq 3) { return (T 'code.sfc.3') }
+        return (T 'code.sfc.other')
+    }
+    return ''
+}
+
+function Get-CleanupLabelKey {
+    param([string]$Id)
+    if ($Id -eq 'user-temp') { return 'temp.user' }
+    if ($Id -eq 'windows-temp') { return 'temp.windows' }
+    if ($Id -eq 'wu-download') { return 'temp.wu' }
+    if ($Id -eq 'prefetch') { return 'temp.prefetch' }
+    if ($Id -eq 'delivery-optimization') { return 'temp.do' }
+    return ''
+}
+
+function Get-CleanupCatalog {
+    # A fixed list. Nothing outside it is ever touched.
+    $items = New-Object System.Collections.ArrayList
+    $add = {
+        param([string]$Id, [string]$LabelKey, [string]$Path, [bool]$On)
+        if (-not $Path) { return }
+        $null = $items.Add(@{ id = $Id; label = (T $LabelKey); path = $Path; on = $On })
+    }
+    $userTemp = [string]$env:TEMP
+    if (-not $userTemp) { try { $userTemp = [System.IO.Path]::GetTempPath() } catch { $userTemp = '' } }
+    $null = $add.Invoke('user-temp', 'temp.user', $userTemp, $true)
+    $winRoot = [string]$env:SystemRoot
+    if (-not $winRoot) { try { $winRoot = Join-Path ([string]$env:SystemDrive) 'Windows' } catch { $winRoot = '' } }
+    $winTemp = ''
+    try { $winTemp = Join-Path $winRoot 'Temp' } catch { $winTemp = '' }
+    $null = $add.Invoke('windows-temp', 'temp.windows', $winTemp, $true)
+    $wu = ''
+    try { $wu = Join-Path $winRoot 'SoftwareDistribution\Download' } catch { $wu = '' }
+    $null = $add.Invoke('wu-download', 'temp.wu', $wu, $false)
+    $pf = ''
+    try { $pf = Join-Path $winRoot 'Prefetch' } catch { $pf = '' }
+    $null = $add.Invoke('prefetch', 'temp.prefetch', $pf, $false)
+    $do = ''
+    try { $do = Join-Path $winRoot 'ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache' } catch { $do = '' }
+    $null = $add.Invoke('delivery-optimization', 'temp.do', $do, $false)
+    return ,$items
+}
+
+function Measure-CleanupFolder {
+    param([string]$Path, [int]$MaxFiles = 60000, [int]$MaxSeconds = 4)
+
+    $rec = @{ exists = $false; files = 0; bytes = [int64]0; capped = $false }
+    if (-not $Path) { return $rec }
+    try { if (-not (Test-Path -LiteralPath $Path)) { return $rec } } catch { return $rec }
+    $rec.exists = $true
+    $started = Get-Date
+    try {
+        $stack = New-Object System.Collections.Stack
+        $stack.Push($Path)
+        while ($stack.Count -gt 0) {
+            $dir = [string]$stack.Pop()
+            if (((Get-Date) - $started).TotalSeconds -gt $MaxSeconds) { $rec.capped = $true; break }
+            if ($rec.files -ge $MaxFiles) { $rec.capped = $true; break }
+            $files = @()
+            try { $files = @(Get-ChildItem -LiteralPath $dir -Force -File -ErrorAction SilentlyContinue) } catch { $files = @() }
+            foreach ($f in $files) {
+                $rec.files = $rec.files + 1
+                try { $rec.bytes = $rec.bytes + [int64]$f.Length } catch { }
+                if ($rec.files -ge $MaxFiles) { break }
+            }
+            $dirs = @()
+            try { $dirs = @(Get-ChildItem -LiteralPath $dir -Force -Directory -ErrorAction SilentlyContinue) } catch { $dirs = @() }
+            foreach ($d in $dirs) {
+                # never follow a link out of the folder
+                try { if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue } } catch { continue }
+                $stack.Push($d.FullName)
+            }
+        }
+    } catch { }
+    return $rec
+}
+
+function Remove-CleanupFolder {
+    param([string]$Path)
+
+    $res = @{ files = 0; freed = [int64]0; skipped = 0; error = '' }
+    if (-not $Path) { return $res }
+    try { if (-not (Test-Path -LiteralPath $Path)) { return $res } } catch { return $res }
+    try {
+        $stack = New-Object System.Collections.Stack
+        $stack.Push($Path)
+        $dirs = New-Object System.Collections.ArrayList
+        while ($stack.Count -gt 0) {
+            $dir = [string]$stack.Pop()
+            $files = @()
+            try { $files = @(Get-ChildItem -LiteralPath $dir -Force -File -ErrorAction SilentlyContinue) } catch { $files = @() }
+            foreach ($f in $files) {
+                try {
+                    $len = [int64]$f.Length
+                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop
+                    $res.files = $res.files + 1
+                    $res.freed = $res.freed + $len
+                } catch {
+                    $res.skipped = $res.skipped + 1
+                }
+            }
+            $sub = @()
+            try { $sub = @(Get-ChildItem -LiteralPath $dir -Force -Directory -ErrorAction SilentlyContinue) } catch { $sub = @() }
+            foreach ($d in $sub) {
+                try { if ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue } } catch { continue }
+                $stack.Push($d.FullName)
+                $null = $dirs.Add($d.FullName)
+            }
+        }
+        # remove folders that ended up empty, deepest first, never the root
+        $sorted = @($dirs | Sort-Object -Property @{ Expression = { $_.Length }; Descending = $true })
+        foreach ($d in $sorted) {
+            try {
+                if (@(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                    Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue
+                }
+            } catch { }
+        }
+    } catch {
+        $res.error = [string]$_.Exception.Message
+    }
+    return $res
+}
+
+function Invoke-WorkerCleanupScan {
+    Initialize-Language
+    $items = Get-CleanupCatalog
+    $out = New-Object System.Collections.ArrayList
+    $total = [int64]0
+    foreach ($it in $items) {
+        $m = Measure-CleanupFolder -Path ([string]$it.path)
+        $total = $total + [int64]$m.bytes
+        $null = $out.Add(@{
+            id = [string]$it.id
+            label = [string]$it.label
+            path = [string]$it.path
+            on = [bool]$it.on
+            exists = [bool]$m.exists
+            files = [int]$m.files
+            bytes = [int64]$m.bytes
+            capped = [bool]$m.capped
+        })
+    }
+    return @{ ok = $true; items = $out; totalBytes = $total }
+}
+
+function Invoke-WorkerCleanupRun {
+    param([string]$PickPath)
+
+    Initialize-Language
+    $ids = @()
+    try {
+        if ($PickPath -and (Test-Path -LiteralPath $PickPath)) {
+            $raw = [System.IO.File]::ReadAllText($PickPath)
+            if ($raw) {
+                $obj = $raw | ConvertFrom-Json
+                $ids = @($obj.ids)
+            }
+        }
+    } catch { $ids = @() }
+
+    $catalog = Get-CleanupCatalog
+    $results = New-Object System.Collections.ArrayList
+    $files = 0
+    $freed = [int64]0
+    $skipped = 0
+    foreach ($it in $catalog) {
+        if (-not ($ids -contains [string]$it.id)) { continue }
+        $r = Remove-CleanupFolder -Path ([string]$it.path)
+        $files = $files + [int]$r.files
+        $freed = $freed + [int64]$r.freed
+        $skipped = $skipped + [int]$r.skipped
+        $null = $results.Add(@{ id = [string]$it.id; label = [string]$it.label; files = [int]$r.files; freed = [int64]$r.freed; skipped = [int]$r.skipped; error = [string]$r.error })
+    }
+    return @{ ok = $true; files = $files; freed = $freed; skipped = $skipped; items = $results }
+}
+
+function Invoke-WorkerRepair {
+    param([string]$PickPath, [string]$LogPath = '')
+
+    Initialize-Language
+    $scanDisk = $false
+    try {
+        if ($PickPath -and (Test-Path -LiteralPath $PickPath)) {
+            $raw = [System.IO.File]::ReadAllText($PickPath)
+            if ($raw) { $obj = $raw | ConvertFrom-Json; $scanDisk = [bool]$obj.scanDisk }
+        }
+    } catch { $scanDisk = $false }
+
+    $steps = New-Object System.Collections.ArrayList
+    $runStep = {
+        param([string]$Id, [string]$Exe, [string[]]$ArgList, [int]$TimeoutSeconds)
+
+        $rec = @{ id = $Id; command = ($Exe + ' ' + ($ArgList -join ' ')); code = -1; ok = $false; seconds = 0; meaning = '' }
+        Write-TaskLine -Path $LogPath -Text ('> ' + $rec.command)
+        $started = Get-Date
+        try {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo
+            $psi.FileName = $Exe
+            $psi.Arguments = ($ArgList -join ' ')
+            $psi.UseShellExecute = $false
+            $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true
+            $psi.RedirectStandardError = $true
+            $proc = [System.Diagnostics.Process]::Start($psi)
+            $stdout = $proc.StandardOutput.ReadToEndAsync()
+            $stderr = $proc.StandardError.ReadToEndAsync()
+            $finished = $proc.WaitForExit($TimeoutSeconds * 1000)
+            if (-not $finished) {
+                try { $proc.Kill() } catch { }
+                Write-TaskLine -Path $LogPath -Text ('  stopped after ' + [string]$TimeoutSeconds + ' seconds')
+            } else {
+                try { $proc.WaitForExit() } catch { }
+            }
+            try { $rec.code = [int]$proc.ExitCode } catch { $rec.code = -1 }
+            $outText = ''
+            try { $outText = [string]$stdout.Result } catch { $outText = '' }
+            $errText = ''
+            try { $errText = [string]$stderr.Result } catch { $errText = '' }
+            foreach ($line in @(($outText + "`r`n" + $errText) -split "`r?`n")) {
+                $t = ([string]$line).Trim()
+                if ($t) { Write-TaskLine -Path $LogPath -Text ('  ' + $t) }
+            }
+        } catch {
+            Write-TaskLine -Path $LogPath -Text ('  could not start: ' + $_.Exception.Message)
+            $rec.code = -1
+        }
+        try { $rec.seconds = [int](((Get-Date) - $started).TotalSeconds) } catch { $rec.seconds = 0 }
+        $rec.meaning = (Get-ExitMeaning -Step $Id -Code ([int]$rec.code))
+        $rec.ok = ($rec.code -eq 0 -or $rec.code -eq 1 -or $rec.code -eq 3010)
+        Write-TaskLine -Path $LogPath -Text ('  exit code ' + [string]$rec.code + ' after ' + [string]$rec.seconds + 's')
+        return $rec
+    }
+
+    $sys32 = ''
+    try { $sys32 = Join-Path ([string]$env:SystemRoot) 'System32' } catch { $sys32 = '' }
+
+    if ($scanDisk) {
+        $null = $steps.Add((& $runStep 'chkdsk' 'chkdsk.exe' @('C:', '/scan') 3600))
+    }
+
+    $dism = Join-Path $sys32 'Dism.exe'
+    if (Test-Path -LiteralPath $dism) {
+        $null = $steps.Add((& $runStep 'dism' $dism @('/Online', '/Cleanup-Image', '/RestoreHealth') 3600))
+    } else {
+        $null = $steps.Add(@{ id = 'dism'; command = 'Dism.exe'; code = -1; ok = $false; seconds = 0; meaning = (T 'mnt.stepSkipped') })
+    }
+
+    $sfc = Join-Path $sys32 'sfc.exe'
+    if (Test-Path -LiteralPath $sfc) {
+        $null = $steps.Add((& $runStep 'sfc' $sfc @('/scannow') 3600))
+    } else {
+        $null = $steps.Add(@{ id = 'sfc'; command = 'sfc.exe'; code = -1; ok = $false; seconds = 0; meaning = (T 'mnt.stepSkipped') })
+    }
+
+    $anyBad = $false
+    foreach ($st in $steps) { if (-not [bool]$st.ok) { $anyBad = $true } }
+    return @{ ok = (-not $anyBad); steps = $steps }
+}
+
 function Invoke-WorkerHealth {
     Initialize-Language
     $h = Get-HealthReport
@@ -3027,12 +3473,23 @@ function Get-FreezeReport {
     return $rec
 }
 
+function Format-TableCell {
+    param($Text)
+    $t = [string]$Text
+    if (-not (Test-ArabicMode)) { return (Html-Text $t) }
+    if ([regex]::IsMatch($t, '[\u0600-\u06FF]')) { return ('<span class="rtl">' + (Html-Text $t) + '</span>') }
+    if ([regex]::IsMatch($t, '[A-Za-z0-9]')) { return ('<span class="ltr">' + (Html-Text $t) + '</span>') }
+    return (Html-Text $t)
+}
+
 function Add-HtmlTable {
     param($Lines, $Headers, $Rows)
 
-    $null = $Lines.Add('<table>')
+    $tbl = '<table>'
+    if (Test-ArabicMode) { $tbl = '<table class="rt">' }
+    $null = $Lines.Add($tbl)
     $head = '<thead><tr>'
-    foreach ($x in $Headers) { $head = $head + '<th>' + (Html-Text $x) + '</th>' }
+    foreach ($x in $Headers) { $head = $head + '<th>' + (Format-TableCell $x) + '</th>' }
     $head = $head + '</tr></thead>'
     $null = $Lines.Add($head)
     $null = $Lines.Add('<tbody>')
@@ -3047,7 +3504,7 @@ function Add-HtmlTable {
             if ($isRaw) {
                 $line = $line + '<td>' + [string]$c['Raw'] + '</td>'
             } else {
-                $line = $line + '<td>' + (Html-Text $c) + '</td>'
+                $line = $line + '<td>' + (Format-TableCell $c) + '</td>'
             }
         }
         $line = $line + '</tr>'
@@ -3116,6 +3573,10 @@ function Write-Reports {
            '.box{background:#f6f8fa;border:1px solid #e3e6ea;border-radius:6px;padding:12px 16px;margin:12px 0}' +
            '.meta{color:#555;font-size:13px;margin-bottom:6px}' +
            '.rtl{direction:rtl;text-align:right;font-size:14px;line-height:1.8}' +
+           'table.rt{direction:rtl}' +
+           'table.rt th,table.rt td{text-align:right}' +
+           'table.rt th span.ltr,table.rt td span.ltr{direction:ltr;unicode-bidi:isolate;text-align:left;display:inline-block}' +
+           'table.rt th span.rtl,table.rt td span.rtl{direction:rtl;unicode-bidi:isolate;text-align:right}' +
            '.small{color:#666;font-size:12px}pre{background:#f6f8fa;border:1px solid #e3e6ea;padding:10px;font-size:12px;overflow:auto}'
 
     $null = $html.Add('<!DOCTYPE html>')
@@ -3464,6 +3925,58 @@ function Write-Reports {
         }
     }
 
+    # Maintenance
+    $mnt = $null
+    try { $mnt = $State['Maintenance'] } catch { $mnt = $null }
+    if ($null -ne $mnt) {
+        $mRepair = $null
+        $mClean = $null
+        try { $mRepair = $mnt['repair'] } catch { $mRepair = $null }
+        try { $mClean = $mnt['cleanup'] } catch { $mClean = $null }
+        if ($null -ne $mRepair -or $null -ne $mClean) {
+            $null = $html.Add('<h2>' + (Html-Text (T 'mnt.reportTitle')) + '</h2>')
+        }
+        if ($null -ne $mRepair) {
+            $null = $html.Add('<h3>' + (Html-Text (T 'mnt.files')) + '</h3>')
+            $mrRows = New-Object System.Collections.ArrayList
+            foreach ($st in @($mRepair.steps)) {
+                $label = [string]$st.id
+                if ($label -eq 'chkdsk') { $label = (T 'mnt.disk') }
+                if ($label -eq 'dism') { $label = (T 'mnt.dism') }
+                if ($label -eq 'sfc') { $label = (T 'mnt.sfc') }
+                $res = (T 'mnt.stepFailed')
+                if ([bool]$st.ok) { $res = (T 'mnt.stepOk') }
+                if ([int]$st.code -eq -1 -and -not [bool]$st.ok) { $res = (T 'mnt.stepSkipped') }
+                # the meaning is worked out again here, so it follows the language
+                # the report is written in, not the one the step ran in
+                $meaning = (Get-ExitMeaning -Step ([string]$st.id) -Code ([int]$st.code))
+                if (-not $meaning) { $meaning = [string]$st.meaning }
+                $null = $mrRows.Add(@(
+                    $label,
+                    [string]$st.command,
+                    [string]$st.code,
+                    $meaning,
+                    $res
+                ))
+            }
+            Add-HtmlTable -Lines $html -Headers @((T 'mnt.colStep'), 'Command', (T 'mnt.colCode'), (T 'mnt.colMeaning'), (T 'mnt.colResult')) -Rows $mrRows
+        }
+        if ($null -ne $mClean) {
+            $null = $html.Add('<h3>' + (Html-Text (T 'mnt.cleanupTitle')) + '</h3>')
+            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'mnt.freedLine' @([string]$mClean.files, (Get-SizeText ([int64]$mClean.freed)), [string]$mClean.skipped))) + '</div>')
+            $mcRows = New-Object System.Collections.ArrayList
+            foreach ($it in @($mClean.items)) {
+                $lbl = [string]$it.label
+                $lk = Get-CleanupLabelKey ([string]$it.id)
+                if ($lk) { $lbl = (T $lk) }
+                $null = $mcRows.Add(@($lbl, [string]$it.files, (Get-SizeText ([int64]$it.freed)), [string]$it.skipped))
+            }
+            if ($mcRows.Count -gt 0) {
+                Add-HtmlTable -Lines $html -Headers @((T 'mnt.colItem'), (T 'mnt.colFiles'), (T 'mnt.colSize'), (T 'mnt.colResult')) -Rows $mcRows
+            }
+        }
+    }
+
     # Diagnostics
     $null = $html.Add('<h2>' + (Html-Text (T 'rep.diagTitle')) + '</h2>')
     $diag = New-Object System.Collections.ArrayList
@@ -3754,6 +4267,12 @@ if ($Mode -eq 'Worker') {
             $payload = Invoke-WorkerUpdateCheck
         } elseif ($WorkerTask -eq 'Health') {
             $payload = Invoke-WorkerHealth
+        } elseif ($WorkerTask -eq 'CleanupScan') {
+            $payload = Invoke-WorkerCleanupScan
+        } elseif ($WorkerTask -eq 'CleanupRun') {
+            $payload = Invoke-WorkerCleanupRun -PickPath $PickFile
+        } elseif ($WorkerTask -eq 'Repair') {
+            $payload = Invoke-WorkerRepair -PickPath $PickFile -LogPath ($OutFile + '.log')
         } else {
             $payload = Invoke-WorkerSearch
         }
@@ -3940,6 +4459,7 @@ $S['Shown'] = 0
 $S['ScriptPath'] = Get-WorkerScript
 $S['Health'] = $null
 $S['Freezes'] = $null
+$S['Maintenance'] = $null
 
 Initialize-Language
 
@@ -4186,38 +4706,45 @@ $lblSummary = New-Object System.Windows.Forms.Label
 $lblSummary.Text = ''
 $lblSummary.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
 $lblSummary.Location = New-Object System.Drawing.Point(18, 658)
-$lblSummary.Size = New-Object System.Drawing.Size(372, 20)
+$lblSummary.Size = New-Object System.Drawing.Size(278, 20)
 $form.Controls.Add($lblSummary)
 
 $btnLog = New-Object System.Windows.Forms.Button
 $btnLog.Text = (T 'btn.log')
-$btnLog.Location = New-Object System.Drawing.Point(506, 652)
-$btnLog.Size = New-Object System.Drawing.Size(100, 28)
+$btnLog.Location = New-Object System.Drawing.Point(520, 652)
+$btnLog.Size = New-Object System.Drawing.Size(90, 28)
 $form.Controls.Add($btnLog)
 
 $btnReport = New-Object System.Windows.Forms.Button
 $btnReport.Text = (T 'btn.report')
-$btnReport.Location = New-Object System.Drawing.Point(614, 652)
-$btnReport.Size = New-Object System.Drawing.Size(100, 28)
+$btnReport.Location = New-Object System.Drawing.Point(618, 652)
+$btnReport.Size = New-Object System.Drawing.Size(90, 28)
 $form.Controls.Add($btnReport)
 
 $btnClose = New-Object System.Windows.Forms.Button
 $btnClose.Text = (T 'btn.close')
-$btnClose.Location = New-Object System.Drawing.Point(722, 652)
-$btnClose.Size = New-Object System.Drawing.Size(100, 28)
+$btnClose.Location = New-Object System.Drawing.Point(716, 652)
+$btnClose.Size = New-Object System.Drawing.Size(80, 28)
 $form.Controls.Add($btnClose)
+
+$btnMaint = New-Object System.Windows.Forms.Button
+$btnMaint.Text = (T 'mnt.title')
+$btnMaint.Location = New-Object System.Drawing.Point(412, 652)
+$btnMaint.Size = New-Object System.Drawing.Size(100, 28)
+$btnMaint.Add_Click({ try { Show-Maintenance } catch { } })
+$form.Controls.Add($btnMaint)
 
 $btnHealth = New-Object System.Windows.Forms.Button
 $btnHealth.Text = (T 'diag.title')
-$btnHealth.Location = New-Object System.Drawing.Point(398, 652)
+$btnHealth.Location = New-Object System.Drawing.Point(304, 652)
 $btnHealth.Size = New-Object System.Drawing.Size(100, 28)
 $btnHealth.Add_Click({ try { Show-Health } catch { } })
 $form.Controls.Add($btnHealth)
 
 $btnSettings = New-Object System.Windows.Forms.Button
 $btnSettings.Text = (T 'btn.settings')
-$btnSettings.Location = New-Object System.Drawing.Point(830, 652)
-$btnSettings.Size = New-Object System.Drawing.Size(118, 28)
+$btnSettings.Location = New-Object System.Drawing.Point(804, 652)
+$btnSettings.Size = New-Object System.Drawing.Size(144, 28)
 $btnSettings.Add_Click({ try { Show-Settings } catch { } })
 $form.Controls.Add($btnSettings)
 
@@ -4290,6 +4817,7 @@ function Apply-Language {
     try { $btnSettings.Text = (T 'btn.settings') } catch { }
     try { $btnDownload.Text = (T 'btn.download') } catch { }
     try { $btnHealth.Text = (T 'diag.title') } catch { }
+    try { $btnMaint.Text = (T 'mnt.title') } catch { }
     try {
         if ($S['Devices'].Count -gt 0) { Fill-DeviceList }
     } catch { }
@@ -4325,6 +4853,7 @@ function Show-Health {
     $hBox.Size = New-Object System.Drawing.Size(752, 486)
     $hBox.BackColor = [System.Drawing.Color]::White
     $hBox.Font = New-Object System.Drawing.Font('Consolas', 9)
+    if (Test-ArabicMode) { $hBox.RightToLeft = 'Yes' }
     $hBox.Text = (T 'diag.working')
     $hf.Controls.Add($hBox)
 
@@ -4447,6 +4976,308 @@ function Show-Health {
     $hf.Add_Shown({ try { & $hRunCheck } catch { } })
     try { $null = $hf.ShowDialog($form) } catch { }
     try { $hf.Dispose() } catch { }
+}
+
+
+function Show-Maintenance {
+    if ($S['Busy']) {
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        return
+    }
+    $mf = New-Object System.Windows.Forms.Form
+    $mf.Text = (T 'mnt.title')
+    $mf.ClientSize = New-Object System.Drawing.Size(720, 560)
+    $mf.StartPosition = 'CenterParent'
+    $mf.MinimizeBox = $false
+    $mf.ShowInTaskbar = $false
+    $mf.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $mf.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
+    if (Test-ArabicMode) { $mf.RightToLeft = 'Yes' }
+
+    $gFiles = New-Object System.Windows.Forms.GroupBox
+    $gFiles.Text = (T 'mnt.files')
+    $gFiles.Location = New-Object System.Drawing.Point(14, 12)
+    $gFiles.Size = New-Object System.Drawing.Size(692, 116)
+    $mf.Controls.Add($gFiles)
+
+    $lFilesNote = New-Object System.Windows.Forms.Label
+    $lFilesNote.Text = (T 'mnt.filesNote')
+    $lFilesNote.Location = New-Object System.Drawing.Point(14, 20)
+    $lFilesNote.Size = New-Object System.Drawing.Size(660, 34)
+    $lFilesNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $gFiles.Controls.Add($lFilesNote)
+
+    $chkDisk = New-Object System.Windows.Forms.CheckBox
+    $chkDisk.Text = (T 'mnt.scanDisk')
+    $chkDisk.Location = New-Object System.Drawing.Point(14, 58)
+    $chkDisk.AutoSize = $true
+    $gFiles.Controls.Add($chkDisk)
+
+    $bRepair = New-Object System.Windows.Forms.Button
+    $bRepair.Text = (T 'mnt.repair')
+    $bRepair.Location = New-Object System.Drawing.Point(14, 80)
+    $bRepair.Size = New-Object System.Drawing.Size(170, 28)
+    $bRepair.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+    $bRepair.ForeColor = [System.Drawing.Color]::White
+    $bRepair.FlatStyle = 'Flat'
+    $bRepair.FlatAppearance.BorderSize = 0
+    $gFiles.Controls.Add($bRepair)
+
+    $gTemp = New-Object System.Windows.Forms.GroupBox
+    $gTemp.Text = (T 'mnt.temp')
+    $gTemp.Location = New-Object System.Drawing.Point(14, 136)
+    $gTemp.Size = New-Object System.Drawing.Size(692, 250)
+    $mf.Controls.Add($gTemp)
+
+    $lTempNote = New-Object System.Windows.Forms.Label
+    $lTempNote.Text = (T 'mnt.tempNote')
+    $lTempNote.Location = New-Object System.Drawing.Point(14, 20)
+    $lTempNote.Size = New-Object System.Drawing.Size(660, 34)
+    $lTempNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $gTemp.Controls.Add($lTempNote)
+
+    $lstTemp = New-Object System.Windows.Forms.CheckedListBox
+    $lstTemp.Location = New-Object System.Drawing.Point(14, 58)
+    $lstTemp.Size = New-Object System.Drawing.Size(660, 140)
+    $lstTemp.CheckOnClick = $true
+    $gTemp.Controls.Add($lstTemp)
+
+    $bScanTemp = New-Object System.Windows.Forms.Button
+    $bScanTemp.Text = (T 'mnt.scanTemp')
+    $bScanTemp.Location = New-Object System.Drawing.Point(14, 206)
+    $bScanTemp.Size = New-Object System.Drawing.Size(170, 28)
+    $gTemp.Controls.Add($bScanTemp)
+
+    $bClean = New-Object System.Windows.Forms.Button
+    $bClean.Text = (T 'mnt.clean')
+    $bClean.Location = New-Object System.Drawing.Point(192, 206)
+    $bClean.Size = New-Object System.Drawing.Size(190, 28)
+    $bClean.Enabled = $false
+    $gTemp.Controls.Add($bClean)
+
+    $lStatus = New-Object System.Windows.Forms.Label
+    $lStatus.Text = ''
+    $lStatus.Location = New-Object System.Drawing.Point(14, 394)
+    $lStatus.Size = New-Object System.Drawing.Size(692, 20)
+    $mf.Controls.Add($lStatus)
+
+    $mLog = New-Object System.Windows.Forms.TextBox
+    $mLog.Multiline = $true
+    $mLog.ReadOnly = $true
+    $mLog.ScrollBars = 'Vertical'
+    $mLog.WordWrap = $false
+    $mLog.Location = New-Object System.Drawing.Point(14, 416)
+    $mLog.Size = New-Object System.Drawing.Size(692, 96)
+    $mLog.BackColor = [System.Drawing.Color]::White
+    $mLog.Font = New-Object System.Drawing.Font('Consolas', 8)
+    $mf.Controls.Add($mLog)
+
+    $bClose = New-Object System.Windows.Forms.Button
+    $bClose.Text = (T 'btn.close')
+    $bClose.Location = New-Object System.Drawing.Point(606, 520)
+    $bClose.Size = New-Object System.Drawing.Size(100, 30)
+    $mf.Controls.Add($bClose)
+
+    $script:MaintStop = $false
+
+    # wait for a worker, showing its log as it grows
+    $waitFor = {
+        param([string]$OutPath, [string]$LogPath, [int]$Seconds)
+
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        $shown = 0
+        while ((Get-Date) -lt $deadline) {
+            if (Test-Path -LiteralPath $OutPath) { break }
+            if ($script:MaintStop) { break }
+            if ($LogPath -and (Test-Path -LiteralPath $LogPath)) {
+                try {
+                    $all = @(Get-Content -LiteralPath $LogPath -ErrorAction SilentlyContinue)
+                    if ($all.Count -gt $shown) {
+                        $new = $all[$shown..($all.Count - 1)]
+                        $shown = $all.Count
+                        $mLog.AppendText((($new -join "`r`n") + "`r`n"))
+                        $mLog.SelectionStart = $mLog.TextLength
+                        $mLog.ScrollToCaret()
+                    }
+                } catch { }
+            }
+            try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+            Start-Sleep -Milliseconds 400
+        }
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    }
+
+    $readPayload = {
+        param([string]$OutPath)
+        $data = $null
+        try {
+            if ($OutPath -and (Test-Path -LiteralPath $OutPath)) {
+                $raw = [System.IO.File]::ReadAllText($OutPath)
+                if ($raw) { $data = ($raw | ConvertFrom-Json) }
+            }
+        } catch { $data = $null }
+        return $data
+    }
+
+    # ---- system files
+    $bRepair.Add_Click({
+        try {
+            $ask = (T 'mnt.confirmRepair')
+            $ans = 'No'
+            try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, (T 'mnt.files'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+            if ($ans -ne 'Yes') { return }
+
+            $script:MaintStop = $false
+            $mLog.Text = ''
+            $lStatus.Text = (T 'mnt.running')
+            $bRepair.Enabled = $false
+            $bScanTemp.Enabled = $false
+            $bClean.Enabled = $false
+
+            $pick = Join-Path $env:TEMP ('drivertool-repair-' + [guid]::NewGuid().ToString('N') + '.json')
+            $obj = @{ scanDisk = [bool]$chkDisk.Checked }
+            [System.IO.File]::WriteAllText($pick, ($obj | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+
+            $out = Join-Path $env:TEMP ('drivertool-repair-' + [guid]::NewGuid().ToString('N') + '.json')
+            $log = $out + '.log'
+            Log-Line ('maintenance: repair started, disk scan=' + [string]$chkDisk.Checked)
+            $ok = Start-WorkerProcess -Task 'Repair' -OutPath $out -PicksPath $pick -Elevated
+            if (-not $ok) {
+                $lStatus.Text = (T 'mnt.refused')
+                $bRepair.Enabled = $true
+                $bScanTemp.Enabled = $true
+                return
+            }
+            & $waitFor $out $log 3600
+            $data = (& $readPayload $out)
+            if ($null -eq $data) {
+                $lStatus.Text = (T 'mnt.cantStart')
+            } else {
+                $mm = $S['Maintenance']
+                if ($null -eq $mm) { $mm = @{} }
+                $mm['repair'] = $data
+                $S['Maintenance'] = $mm
+                $lines = New-Object System.Collections.ArrayList
+                foreach ($st in @($data.steps)) {
+                    $null = $lines.Add(([string]$st.id).ToUpper() + ': ' + (T 'mnt.colCode') + ' ' + [string]$st.code + ' - ' + [string]$st.meaning + ' (' + [string]$st.seconds + 's)')
+                }
+                $mLog.Text = ($lines -join "`r`n")
+                $lStatus.Text = (T 'mnt.done')
+                Log-Line ('maintenance: repair finished, ok=' + [string]$data.ok)
+            }
+            foreach ($f in @($pick, $out, $log)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { } }
+            $bRepair.Enabled = $true
+            $bScanTemp.Enabled = $true
+            $bClean.Enabled = ($lstTemp.Items.Count -gt 0)
+        } catch {
+            $lStatus.Text = (T 'mnt.cantStart')
+            $bRepair.Enabled = $true
+            $bScanTemp.Enabled = $true
+        }
+    })
+
+    # ---- temporary files
+    $bScanTemp.Add_Click({
+        try {
+            $lStatus.Text = (T 'mnt.running')
+            $mLog.Text = ''
+            $bScanTemp.Enabled = $false
+            $bClean.Enabled = $false
+            $lstTemp.Items.Clear()
+
+            $out = Join-Path $env:TEMP ('drivertool-clean-' + [guid]::NewGuid().ToString('N') + '.json')
+            $ok = Start-WorkerProcess -Task 'CleanupScan' -OutPath $out -PicksPath ''
+            if (-not $ok) { $lStatus.Text = (T 'mnt.cantStart'); $bScanTemp.Enabled = $true; return }
+            & $waitFor $out '' 180
+            $data = (& $readPayload $out)
+            if ($null -ne $data) {
+                $idx = 0
+                foreach ($it in @($data.items)) {
+                    $sizeText = (Get-SizeText ([int64]$it.bytes))
+                    $base = [string]$it.label
+                    $lk = Get-CleanupLabelKey ([string]$it.id)
+                    if ($lk) { $base = (T $lk) }
+                    $label = $base + '   (' + (T-Fmt 'mnt.sizeOf' @([string]$it.files, $sizeText)) + ')'
+                    if (-not [bool]$it.exists) { $label = $base + '   (' + (T 'mnt.none') + ')' }
+                    $null = $lstTemp.Items.Add($label)
+                    if ([bool]$it.exists -and [bool]$it.on) { $lstTemp.SetItemChecked($idx, $true) }
+                    $idx = $idx + 1
+                }
+                $S['CleanupScan'] = $data
+            }
+            $lStatus.Text = (T 'mnt.done')
+            try { if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue } } catch { }
+            $bScanTemp.Enabled = $true
+            $bClean.Enabled = ($lstTemp.Items.Count -gt 0)
+        } catch {
+            $lStatus.Text = (T 'mnt.cantStart')
+            $bScanTemp.Enabled = $true
+        }
+    })
+
+    $bClean.Add_Click({
+        try {
+            $scan = $S['CleanupScan']
+            if ($null -eq $scan) { return }
+            $items = @($scan.items)
+            $ids = New-Object System.Collections.ArrayList
+            $listText = ''
+            $bytes = [int64]0
+            for ($i = 0; $i -lt $items.Count; $i++) {
+                if ($lstTemp.GetItemChecked($i)) {
+                    $null = $ids.Add([string]$items[$i].id)
+                    $listText = $listText + '   - ' + [string]$items[$i].label + '  (' + (Get-SizeText ([int64]$items[$i].bytes)) + ')' + "`r`n"
+                    $bytes = $bytes + [int64]$items[$i].bytes
+                }
+            }
+            if ($ids.Count -eq 0) {
+                try { [System.Windows.Forms.MessageBox]::Show((T 'mnt.nothingTicked'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+                return
+            }
+            $ask = (T-Fmt 'mnt.confirmClean' @((Get-SizeText $bytes), [string]$ids.Count, $listText))
+            $ans = 'No'
+            try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, (T 'mnt.temp'), 'YesNo', 'Warning', 'No')).ToString() } catch { $ans = 'No' }
+            if ($ans -ne 'Yes') { return }
+
+            $lStatus.Text = (T 'mnt.running')
+            $mLog.Text = ''
+            $bClean.Enabled = $false
+            $bRepair.Enabled = $false
+
+            $pick = Join-Path $env:TEMP ('drivertool-clean-' + [guid]::NewGuid().ToString('N') + '.json')
+            [System.IO.File]::WriteAllText($pick, (@{ ids = @($ids) } | ConvertTo-Json -Depth 4), (New-Object System.Text.UTF8Encoding($false)))
+            $out = Join-Path $env:TEMP ('drivertool-cleanrun-' + [guid]::NewGuid().ToString('N') + '.json')
+            Log-Line ('maintenance: cleanup started for ' + [string]$ids.Count + ' place(s)')
+            $ok = Start-WorkerProcess -Task 'CleanupRun' -OutPath $out -PicksPath $pick -Elevated
+            if (-not $ok) { $lStatus.Text = (T 'mnt.refused'); $bClean.Enabled = $true; $bRepair.Enabled = $true; return }
+            & $waitFor $out '' 600
+            $data = (& $readPayload $out)
+            if ($null -ne $data) {
+                $mm = $S['Maintenance']
+                if ($null -eq $mm) { $mm = @{} }
+                $mm['cleanup'] = $data
+                $S['Maintenance'] = $mm
+                $lStatus.Text = (T-Fmt 'mnt.freedLine' @([string]$data.files, (Get-SizeText ([int64]$data.freed)), [string]$data.skipped))
+                Log-Line ('maintenance: cleanup removed ' + [string]$data.files + ' file(s), ' + [string](Get-SizeText ([int64]$data.freed)))
+                $bScanTemp.PerformClick()
+            } else {
+                $lStatus.Text = (T 'mnt.cantStart')
+            }
+            foreach ($f in @($pick, $out)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { } }
+            $bRepair.Enabled = $true
+        } catch {
+            $lStatus.Text = (T 'mnt.cantStart')
+            $bClean.Enabled = $true
+            $bRepair.Enabled = $true
+        }
+    })
+
+    $bClose.Add_Click({ try { $script:MaintStop = $true; $mf.Close() } catch { } })
+
+    $mf.Add_FormClosing({ try { $script:MaintStop = $true } catch { } })
+
+    try { $null = $mf.ShowDialog($form) } catch { }
+    try { $mf.Dispose() } catch { }
 }
 
 function Show-Settings {
