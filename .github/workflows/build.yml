@@ -77,13 +77,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $ErrorActionPreference = 'Continue'
           $tag = '${{ steps.ver.outputs.tag }}'
           $ver = '${{ steps.ver.outputs.semver }}'
           $assets = @('DriverTool.exe', "driver-tool-$ver.zip", 'checksums.txt')
-          gh release view $tag 2>$null | Out-Null
+          gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
+            Write-Host "release $tag already exists, replacing its assets"
             gh release upload $tag @assets --clobber
           } else {
+            Write-Host "creating release $tag"
             gh release create $tag @assets --title "Driver Tool $ver" --notes "Driver Tool $ver. DriverTool.exe is unsigned, so Windows may warn the first time it runs. driver-tool-$ver.zip holds the exe with the script and the readme. checksums.txt has the SHA-256 of both."
           }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed with exit code $LASTEXITCODE" }
           gh release view $tag --json tagName,url,assets
