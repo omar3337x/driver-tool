@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.12
+  Driver Tool 1.15
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -44,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.12'
+$ScriptVersion = '1.15'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -606,6 +606,10 @@ $script:Str['frz.cause.power'] = @{ en = 'The PC stopped without writing a crash
 $script:Str['frz.cause.unexpected'] = @{ en = 'The PC went off on its own: no crash dump, so Windows could not record what happened. Power loss, a hard reset, or the battery cut out.'; ar = 'الكمبيوتر قفل لوحده: مفيش crash dump، فويندوز مالوش سجل بآخر لحظة. يا قطع كهرباء يا ريستارت بالإيد يا البطارية قطعت.' }
 $script:Str['frz.unexpectedLine'] = @{ en = '{0} unexpected shutdowns with no crash record: the PC went off on its own.'; ar = '{0} قفلات من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
 $script:Str['frz.unexpected1'] = @{ en = 'One unexpected shutdown with no crash record: the PC went off on its own.'; ar = 'قفلة واحدة من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
+$script:Str['frz.offBattery'] = @{ en = 'The last time it went off it was on the battery at {0}%, so the battery running out is the likely cause.'; ar = 'آخر مرة قفل كان على البطارية عند {0}%، فالسبب الأرجح إن البطارية خلصت.' }
+$script:Str['frz.offAc'] = @{ en = 'The last time it went off it was on the charger, so a flat battery is not the cause.'; ar = 'آخر مرة قفل كان على الشاحن، فالبطارية مش هي السبب.' }
+$script:Str['frz.offBatteryDetail'] = @{ en = 'Battery report, {0}: on battery, {1}% remaining.'; ar = 'تقرير البطارية، {0}: على البطارية، فاضل {1}%.' }
+$script:Str['frz.offAcDetail'] = @{ en = 'Battery report, {0}: on the charger.'; ar = 'تقرير البطارية، {0}: على الشاحن.' }
 $script:Str['frz.unexpected2'] = @{ en = 'Two unexpected shutdowns with no crash record: the PC went off on its own twice.'; ar = 'قفلتين من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده مرتين.' }
 $script:Str['frz.cause.unknown'] = @{ en = 'Windows recorded the stop, but nothing in the log points at a cause.'; ar = 'ويندوز سجل الوقفة، بس مفيش حاجة في اللوج بتشاور على سبب.' }
 $script:Str['frz.when'] = @{ en = 'When'; ar = 'امتى' }
@@ -3229,8 +3233,74 @@ function Get-HealthDisks {
     return ,$out
 }
 
+function Convert-BatteryUsageXml {
+    param([string]$Path)
+
+    # the recent-usage entries of powercfg's XML: each one has Timestamp,
+    # Ac (on the charger) and ChargeCapacity in mWh. Shape per the report's
+    # own schema: RecentUsage > UsageEntry with those child elements.
+    $out = New-Object System.Collections.ArrayList
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return ,$out }
+    $doc = $null
+    try {
+        $doc = New-Object System.Xml.XmlDocument
+        $doc.Load($Path)
+    } catch { return ,$out }
+    $nodes = $null
+    try { $nodes = $doc.SelectNodes("//*[local-name()='RecentUsage']/*") } catch { $nodes = $null }
+    if ($null -eq $nodes) { return ,$out }
+    foreach ($n in $nodes) {
+        $when = ''
+        $ac = ''
+        $cap = ''
+        try {
+            foreach ($c in $n.ChildNodes) {
+                $nm = [string]$c.LocalName
+                if ($nm -eq 'Timestamp' -or $nm -eq 'LocalTimestamp') {
+                    if (-not $when -or $nm -eq 'Timestamp') { $when = [string]$c.InnerText }
+                }
+                if ($nm -eq 'Ac') { $ac = [string]$c.InnerText }
+                if ($nm -eq 'ChargeCapacity') { $cap = [string]$c.InnerText }
+            }
+        } catch { }
+        if (-not $when) { continue }
+        $t = [datetime]::MinValue
+        try { $t = [datetime]::Parse($when) } catch { continue }
+        $onAc = $false
+        if ($ac -eq 'true' -or $ac -eq '1') { $onAc = $true }
+        $mwh = 0
+        try { $mwh = [int64]$cap } catch { $mwh = 0 }
+        $null = $out.Add(@{ time = $t; ac = $onAc; charge = $mwh })
+    }
+    return ,$out
+}
+
+function Get-PowerAtStop {
+    param($Usage, $Time)
+
+    # the last usage entry at or before the stop, and not from the day before
+    $rec = @{ known = $false; ac = $false; chargePct = -1 }
+    if ($null -eq $Usage -or $null -eq $Time) { return $rec }
+    $t = [datetime]$Time
+    $best = $null
+    foreach ($u in @($Usage)) {
+        try {
+            if ([datetime]$u.time -le $t) {
+                if ($null -eq $best -or [datetime]$u.time -gt [datetime]$best.time) { $best = $u }
+            }
+        } catch { }
+    }
+    if ($null -eq $best) { return $rec }
+    $gap = ($t - [datetime]$best.time).TotalMinutes
+    if ($gap -gt 720) { return $rec }
+    $rec.known = $true
+    $rec.ac = [bool]$best.ac
+    $rec.charge = [int64]$best.charge
+    return $rec
+}
+
 function Get-HealthBattery {
-    $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = ''; source = 'powercfg /batteryreport /XML'; status = 'unavailable'; values = @{} }
+    $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = ''; source = 'powercfg /batteryreport /XML'; status = 'unavailable'; values = @{}; usage = (New-Object System.Collections.ArrayList) }
     $b = @()
     try { $b = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop) } catch { $b = @() }
     if ($b.Count -eq 0) { return $rec }
@@ -3255,6 +3325,11 @@ function Get-HealthBattery {
                         if ($nm -eq 'CycleCount') { try { $rec.cycles = [string]$child.InnerText } catch { } }
                     }
                 }
+            }
+        } catch { }
+        try {
+            if (Test-Path -LiteralPath $xmlPath) {
+                try { $rec['usage'] = (Convert-BatteryUsageXml -Path $xmlPath) } catch { $rec['usage'] = (New-Object System.Collections.ArrayList) }
             }
         } catch { }
         try { if (Test-Path -LiteralPath $xmlPath) { Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue } } catch { }
@@ -4027,6 +4102,23 @@ function Get-HealthModel {
                 $null = $frzDetails.Add($when + '  ' + $causeLine)
                 # the event list is Latin and numbers: its own line, read left to right
                 if ([string]$ep.what) { $null = $frzDetails.Add('    ' + (Format-BidiWhole ([string]$ep.what))) }
+                if ([string]$ep.cause -eq 'unexpected' -or [string]$ep.cause -eq 'power') {
+                    $epPw = $null
+                    try { $epPw = Get-PowerAtStop -Usage $H.battery.usage -Time $ep.time } catch { $epPw = $null }
+                    if ($null -ne $epPw -and [bool]$epPw.known) {
+                        $epPct = -1
+                        try {
+                            if ([int64]$epPw.charge -gt 0 -and [int64]$H.battery.full -gt 0) {
+                                $epPct = [int][math]::Round(100.0 * [double]$epPw.charge / [double]$H.battery.full, 0)
+                            }
+                        } catch { $epPct = -1 }
+                        if (-not [bool]$epPw.ac -and $epPct -ge 0) {
+                            $null = $frzDetails.Add('    ' + (Format-BidiWhole (T-Fmt 'frz.offBatteryDetail' @($when, [string]$epPct))))
+                        } elseif ([bool]$epPw.ac) {
+                            $null = $frzDetails.Add('    ' + (Format-BidiWhole (T-Fmt 'frz.offAcDetail' @($when))))
+                        }
+                    }
+                }
                 if ($null -eq $last) { $last = $ep }
                 # the case a person feels: the PC went off with nothing written down
                 if ([string]$ep.cause -eq 'unexpected' -or [string]$ep.cause -eq 'power') { $offCount = $offCount + 1 }
@@ -4037,6 +4129,28 @@ function Get-HealthModel {
             if ($offCount -eq 1) { $null = $frzLines.Add((T 'frz.unexpected1')) }
             elseif ($offCount -eq 2) { $null = $frzLines.Add((T 'frz.unexpected2')) }
             elseif ($offCount -gt 2) { $null = $frzLines.Add((T-Fmt 'frz.unexpectedLine' @([string]$offCount))) }
+
+            # what the power was when it went off, when the battery report knows
+            $lastOff = $null
+            foreach ($ep in @($eps)) {
+                if ([string]$ep.cause -eq 'unexpected' -or [string]$ep.cause -eq 'power') {
+                    if ($null -eq $lastOff -or [datetime]$ep.time -gt [datetime]$lastOff.time) { $lastOff = $ep }
+                }
+            }
+            if ($null -ne $lastOff) {
+                $pw = $null
+                try { $pw = Get-PowerAtStop -Usage $H.battery.usage -Time $lastOff.time } catch { $pw = $null }
+                if ($null -ne $pw -and [bool]$pw.known) {
+                    $pct = -1
+                    try {
+                        if ([int64]$pw.charge -gt 0 -and [int64]$H.battery.full -gt 0) {
+                            $pct = [int][math]::Round(100.0 * [double]$pw.charge / [double]$H.battery.full, 0)
+                        }
+                    } catch { $pct = -1 }
+                    if (-not [bool]$pw.ac -and $pct -ge 0) { $null = $frzLines.Add((T-Fmt 'frz.offBattery' @([string]$pct))) }
+                    elseif ([bool]$pw.ac) { $null = $frzLines.Add((T 'frz.offAc')) }
+                }
+            }
             if ($n -gt 0) {
                 # Arabic keeps a numeric date; English spells the month, so neither guesses
                 $lastFmt = 'dd MMM'
@@ -4079,7 +4193,12 @@ function Get-HealthModel {
                 $note = Get-ErrorNote $gid
                 if ($note) { $line = $line + '  ' + $note }
                 $null = $errDetails.Add($line)
-                if (@(7, 11, 51, 129, 153, 17, 18, 19, 41, 1001) -contains $gid) { $errLevel = 'bad' }
+                # the same rule the freeze card uses: a number alone never decides.
+                # a shutdown recorded here is already on the freezes card, so it
+                # must not turn this one red as well.
+                $kind = ''
+                try { $kind = Test-FreezeMatch -Provider ([string]$g.source) -Id $gid } catch { $kind = '' }
+                if ($kind -eq 'disk' -or $kind -eq 'whea' -or $kind -eq 'bugcheck') { $errLevel = 'bad' }
                 elseif ($errLevel -ne 'bad') { $errLevel = 'warn' }
             }
         } else {
@@ -5619,6 +5738,13 @@ function Show-Health {
     $hf.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
     if ($ar) { $hf.RightToLeft = 'Yes' }
 
+    # Controls built at runtime are not scaled by WinForms, so every pixel
+    # literal below goes through this. At 96 dpi it multiplies by 1.
+    $dpiScale = 1.0
+    try { if ([int]$hf.DeviceDpi -gt 0) { $dpiScale = [double]$hf.DeviceDpi / 96.0 } } catch { $dpiScale = 1.0 }
+    if ($dpiScale -lt 1) { $dpiScale = 1 }
+    $px = { param($v) return [int][math]::Round([double]$v * $dpiScale) }
+
     $fBig = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
     $fVal = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
     $fUnit = New-Object System.Drawing.Font('Segoe UI', 9)
@@ -5644,7 +5770,7 @@ function Show-Health {
     $hRoot.RowCount = 2
 $null = $hRoot.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
 $null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
-$null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 58)))
+$null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, (& $px 58))))
     $hf.Controls.Add($hRoot)
 
     $hStack = New-Object System.Windows.Forms.Panel
@@ -5690,59 +5816,64 @@ $null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.W
 
     # one place that lays the cards out from the top, used after every change
     $hRelayout = {
-        $w = $hStack.ClientSize.Width
-        if ($w -lt 320) { $w = 320 }
-        $cardW = $w - 28
+        # reserve the vertical scrollbar, or the cards are wider than the client
+        # area as soon as it appears, which is what put a horizontal bar there
+        $sbW = 0
+        try { $sbW = [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth } catch { $sbW = 0 }
+        $w = $hStack.ClientSize.Width - $sbW
+        if ($w -lt 320) { $w = $hStack.ClientSize.Width }
+        if ($w -lt 200) { $w = 560 }
+        $cardW = $w - (& $px 28)
         $hUi.width = $cardW
-        $y = 14
+        $y = (& $px 14)
         if ($null -ne $hUi.banner) {
-            $hUi.banner.Location = New-Object System.Drawing.Point(14, $y)
-            $hUi.banner.Size = New-Object System.Drawing.Size($cardW, 84)
-            $y = $y + 84 + 12
+            $hUi.banner.Location = New-Object System.Drawing.Point((& $px 14), $y)
+            $hUi.banner.Size = New-Object System.Drawing.Size($cardW, (& $px 84))
+            $y = $y + (& $px 84) + (& $px 12)
         }
         foreach ($c in $hUi.cards) {
             $h = 70
             try { $h = $c.GetPreferredSize((New-Object System.Drawing.Size($cardW, 0))).Height } catch { $h = 70 }
             if ($h -lt 70) { $h = 70 }
-            $c.Location = New-Object System.Drawing.Point(14, $y)
+            $c.Location = New-Object System.Drawing.Point((& $px 14), $y)
             $c.Size = New-Object System.Drawing.Size($cardW, $h)
-            $y = $y + $h + 12
+            $y = $y + $h + (& $px 12)
         }
-        $hStack.AutoScrollMinSize = New-Object System.Drawing.Size(0, ($y + 10))
+        $hStack.AutoScrollMinSize = New-Object System.Drawing.Size(0, ($y + (& $px 10)))
     }
 
     # builds one card: icon + title + chip, big numbers, lines, folded details
     $hMakeCard = {
         param($Card)
         $cardW = $hUi.width
-        $inner = $cardW - 28
+        $inner = $cardW - (& $px 28)
         $tbl = New-Object System.Windows.Forms.TableLayoutPanel
         $tbl.ColumnCount = 1
         $tbl.RowCount = 0
         $tbl.AutoSize = $false
         $tbl.Width = $cardW
-        $tbl.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+        $tbl.Padding = New-Object System.Windows.Forms.Padding((& $px 14), (& $px 12), (& $px 14), (& $px 12))
         $tbl.BackColor = [System.Drawing.Color]::White
         $tbl.Margin = New-Object System.Windows.Forms.Padding(0)
 
         $head = New-Object System.Windows.Forms.TableLayoutPanel
         $head.ColumnCount = 3
         $head.RowCount = 1
-$null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
+$null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, (& $px 34))))
 $null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
 $null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::AutoSize)))
-$null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 30)))
-        $head.Height = 30
+$null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, (& $px 30))))
+        $head.Height = (& $px 30)
         $head.Margin = New-Object System.Windows.Forms.Padding(0)
 
         $pic = New-Object System.Windows.Forms.PictureBox
-        $pic.Size = New-Object System.Drawing.Size(26, 26)
+        $pic.Size = New-Object System.Drawing.Size((& $px 26), (& $px 26))
         $pic.SizeMode = 'CenterImage'
         $pic.Margin = New-Object System.Windows.Forms.Padding(0, 1, 0, 0)
         $col = [System.Drawing.Color]::FromArgb(65, 80, 107)
         if ([string]$Card.level -eq 'bad') { $col = [System.Drawing.Color]::FromArgb(179, 38, 30) }
         if ([string]$Card.level -eq 'warn') { $col = [System.Drawing.Color]::FromArgb(160, 105, 0) }
-        try { $pic.Image = New-CardBitmap -Kind ([string]$Card.icon) -Size 24 -Color $col } catch { }
+        try { $pic.Image = New-CardBitmap -Kind ([string]$Card.icon) -Size (& $px 24) -Color $col } catch { }
         $head.Controls.Add($pic, 0, 0)
 
         $lt = New-Object System.Windows.Forms.Label
@@ -5752,7 +5883,7 @@ $null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Wi
         $lt.Dock = 'Fill'
         $lt.TextAlign = 'MiddleLeft'
         if ($ar) { $lt.TextAlign = 'MiddleRight' }
-        $lt.Margin = New-Object System.Windows.Forms.Padding(4, 0, 10, 0)
+        $lt.Margin = New-Object System.Windows.Forms.Padding((& $px 4), 0, (& $px 10), 0)
         $head.Controls.Add($lt, 1, 0)
 
         $chip = New-Object System.Windows.Forms.Label
@@ -5761,8 +5892,8 @@ $null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Wi
         $chip.AutoSize = $true
         $chip.Dock = 'None'
         $chip.TextAlign = 'MiddleCenter'
-        $chip.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
-        $chip.Padding = New-Object System.Windows.Forms.Padding(8, 3, 8, 3)
+        $chip.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 2), 0, (& $px 2))
+        $chip.Padding = New-Object System.Windows.Forms.Padding((& $px 8), (& $px 3), (& $px 8), (& $px 3))
         if ([string]$Card.level -eq 'ok') { $chip.BackColor = [System.Drawing.Color]::FromArgb(230, 244, 234); $chip.ForeColor = [System.Drawing.Color]::FromArgb(15, 123, 62) }
         elseif ([string]$Card.level -eq 'warn') { $chip.BackColor = [System.Drawing.Color]::FromArgb(254, 243, 199); $chip.ForeColor = [System.Drawing.Color]::FromArgb(138, 90, 0) }
         elseif ([string]$Card.level -eq 'bad') { $chip.BackColor = [System.Drawing.Color]::FromArgb(252, 232, 230); $chip.ForeColor = [System.Drawing.Color]::FromArgb(179, 38, 30) }
@@ -5782,12 +5913,12 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $row.AutoSize = $true
             $row.Dock = 'Top'
             $row.MaximumSize = New-Object System.Drawing.Size($inner, 0)
-            $row.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 2)
+            $row.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, (& $px 2))
             $row.Width = $inner
             foreach ($mt in $metrics) {
                 $box = New-Object System.Windows.Forms.Panel
-                $box.Size = New-Object System.Drawing.Size(126, 78)
-                $box.Margin = New-Object System.Windows.Forms.Padding(0, 0, 6, 6)
+                $box.Size = New-Object System.Drawing.Size((& $px 126), (& $px 78))
+                $box.Margin = New-Object System.Windows.Forms.Padding(0, 0, (& $px 6), (& $px 6))
 
                 $top = New-Object System.Windows.Forms.FlowLayoutPanel
                 $top.FlowDirection = 'LeftToRight'
@@ -5795,7 +5926,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                 $top.AutoSize = $true
                 $top.AutoSizeMode = 'GrowAndShrink'
                 $top.Dock = 'Top'
-                $top.Height = 36
+                $top.Height = (& $px 36)
                 $top.Margin = New-Object System.Windows.Forms.Padding(0)
 
                 $lv = New-Object System.Windows.Forms.Label
@@ -5811,7 +5942,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                     $lu.Font = $fUnit
                     $lu.ForeColor = [System.Drawing.Color]::FromArgb(110, 120, 135)
                     $lu.AutoSize = $true
-                    $lu.Margin = New-Object System.Windows.Forms.Padding(3, 16, 0, 0)
+                    $lu.Margin = New-Object System.Windows.Forms.Padding((& $px 3), (& $px 16), 0, 0)
                     $top.Controls.Add($lu)
                 }
                 $box.Controls.Add($top)
@@ -5821,24 +5952,24 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                 $lc.Font = $fCap
                 $lc.ForeColor = [System.Drawing.Color]::FromArgb(102, 112, 133)
                 $lc.AutoSize = $false
-                $lc.Size = New-Object System.Drawing.Size(126, 18)
+                $lc.Size = New-Object System.Drawing.Size((& $px 126), (& $px 18))
                 $lc.TextAlign = 'MiddleLeft'
                 if ($ar) { $lc.TextAlign = 'MiddleRight' }
-                $lc.Location = New-Object System.Drawing.Point(0, 36)
+                $lc.Location = New-Object System.Drawing.Point(0, (& $px 36))
                 $box.Controls.Add($lc)
 
                 if ([double]$mt.pct -ge 0) {
                     $track = New-Object System.Windows.Forms.Panel
-                    $track.Size = New-Object System.Drawing.Size(110, 6)
+                    $track.Size = New-Object System.Drawing.Size((& $px 110), (& $px 6))
                     $mx = 0
-                    if ($ar) { $mx = 126 - 110 - 8 }
-                    $track.Location = New-Object System.Drawing.Point($mx, 60)
+                    if ($ar) { $mx = (& $px 126) - (& $px 110) - (& $px 8) }
+                    $track.Location = New-Object System.Drawing.Point($mx, (& $px 60))
                     $track.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245)
-                    $fillW = [int]([math]::Round(110.0 * ([double]$mt.pct / 100.0)))
-                    if ($fillW -gt 110) { $fillW = 110 }
+                    $fillW = [int]([math]::Round((& $px 110) * ([double]$mt.pct / 100.0)))
+                    if ($fillW -gt (& $px 110)) { $fillW = (& $px 110) }
                     if ($fillW -lt 1) { $fillW = 1 }
                     $fill = New-Object System.Windows.Forms.Panel
-                    $fill.Size = New-Object System.Drawing.Size($fillW, 6)
+                    $fill.Size = New-Object System.Drawing.Size($fillW, (& $px 6))
                     $fill.Location = New-Object System.Drawing.Point(0, 0)
                     $fill.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
                     if ([string]$mt.level -eq 'warn') { $fill.BackColor = [System.Drawing.Color]::FromArgb(183, 121, 31) }
@@ -5862,7 +5993,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $lb.AutoSize = $true
             $lb.Dock = 'Top'
             $lb.MaximumSize = New-Object System.Drawing.Size($inner, 0)
-            $lb.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
+            $lb.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 6), 0, 0)
             $tbl.RowCount = $tbl.RowCount + 1
 $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
             $tbl.Controls.Add($lb, 0, $tbl.RowCount - 1)
@@ -5877,21 +6008,28 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $dl.AutoSize = $true
             $dl.Dock = 'Top'
             $dl.MaximumSize = New-Object System.Drawing.Size($inner, 0)
-            $dl.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
-            $dl.Visible = $false
+            $dl.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+            $dl.Visible = $true
 
             $tg = New-Object System.Windows.Forms.LinkLabel
-            $tg.Text = (T 'vd.details')
+            $tg.Text = (T 'vd.hide')
             $tg.Font = $fBody
             $tg.AutoSize = $true
             $tg.Dock = 'Top'
             $tg.LinkColor = [System.Drawing.Color]::FromArgb(26, 86, 219)
-            $tg.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
+            $tg.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 10), 0, 0)
+            # the label travels on the link itself: a scriptblock cannot see the
+            # builder's locals once it has returned, which is why this did nothing
+            $tg.Tag = $dl
             $tg.Add_Click({
                 try {
-                    $dl.Visible = -not $dl.Visible
-                    $dl.Parent.PerformLayout()
-                    & $hRelayout
+                    $target = $this.Tag
+                    if ($null -ne $target) {
+                        $target.Visible = -not $target.Visible
+                        $this.Text = (T 'vd.details')
+                        if ($target.Visible) { $this.Text = (T 'vd.hide') }
+                        if ($null -ne $target.Parent) { $target.Parent.PerformLayout() }
+                    }
                 } catch { }
             })
 
@@ -5914,8 +6052,11 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $hStack.Controls.Clear()
             $hUi.cards = New-Object System.Collections.ArrayList
             $hUi.banner = $null
-            $cardW = $hStack.ClientSize.Width - 28
-            if ($cardW -lt 320) { $cardW = 832 }
+            $sbW = 0
+            try { $sbW = [System.Windows.Forms.SystemInformation]::VerticalScrollBarWidth } catch { $sbW = 0 }
+            $cardW = $hStack.ClientSize.Width - $sbW - (& $px 28)
+            if ($cardW -lt (& $px 260)) { $cardW = $hStack.ClientSize.Width - (& $px 20) }
+            if ($cardW -lt (& $px 200)) { $cardW = (& $px 560) }
             $hUi.width = $cardW
 
             $lvl = 'none'
@@ -5928,8 +6069,8 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             }
 
             $bn = New-Object System.Windows.Forms.Panel
-            $bn.Size = New-Object System.Drawing.Size($cardW, 84)
-            $bn.Location = New-Object System.Drawing.Point(14, 14)
+            $bn.Size = New-Object System.Drawing.Size($cardW, (& $px 84))
+            $bn.Location = New-Object System.Drawing.Point((& $px 14), (& $px 14))
             $bn.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245)
             $bn.ForeColor = [System.Drawing.Color]::FromArgb(40, 48, 63)
             if ($lvl -eq 'ok') { $bn.BackColor = [System.Drawing.Color]::FromArgb(232, 245, 236); $bn.ForeColor = [System.Drawing.Color]::FromArgb(11, 81, 50) }
@@ -5940,20 +6081,20 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $bt1.Text = $bt
             $bt1.Font = $fBig
             $bt1.AutoSize = $false
-            $bt1.Size = New-Object System.Drawing.Size(($cardW - 36), 34)
+            $bt1.Size = New-Object System.Drawing.Size(($cardW - (& $px 36)), (& $px 34))
             $bt1.TextAlign = 'MiddleLeft'
             if ($ar) { $bt1.TextAlign = 'MiddleRight' }
-            $bt1.Location = New-Object System.Drawing.Point(18, 12)
+            $bt1.Location = New-Object System.Drawing.Point((& $px 18), (& $px 12))
             $bn.Controls.Add($bt1)
 
             $bt2 = New-Object System.Windows.Forms.Label
             $bt2.Text = $bs
             $bt2.Font = $fBody
             $bt2.AutoSize = $false
-            $bt2.Size = New-Object System.Drawing.Size(($cardW - 36), 24)
+            $bt2.Size = New-Object System.Drawing.Size(($cardW - (& $px 36)), (& $px 24))
             $bt2.TextAlign = 'MiddleLeft'
             if ($ar) { $bt2.TextAlign = 'MiddleRight' }
-            $bt2.Location = New-Object System.Drawing.Point(18, 48)
+            $bt2.Location = New-Object System.Drawing.Point((& $px 18), (& $px 48))
             $bn.Controls.Add($bt2)
 
             $hStack.Controls.Add($bn)

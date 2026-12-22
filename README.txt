@@ -1,4 +1,4 @@
-﻿Driver Tool 1.12
+﻿Driver Tool 1.15
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,30 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.15
+- The evidence in the health window is open from the start, so nothing has to be
+  clicked to be read. The link still closes it if you want the short view.
+- The system errors card no longer turns red for a shutdown. It uses the same
+  provider plus id rule as the freeze card, so a record that belongs on the
+  freezes card cannot also colour this one, and DCOM and service noise stays a
+  warning rather than an alarm.
+- The cards fit the window: the vertical scrollbar's width is reserved before the
+  card width is worked out, so there is no horizontal scrollbar at the bottom.
+
+What is new in 1.14
+- The freeze card can now say what the power was when the PC went off. The
+  battery report keeps a recent-usage list with a timestamp, whether the machine
+  was on the charger, and the charge left; the tool reads the last entry at or
+  before the stop and says "it was on the battery at 4%" or "it was on the
+  charger". When the report does not cover that moment, or the battery report is
+  missing, the card keeps the three possibilities instead of guessing.
+
+What is new in 1.13
+- The health window follows the display scaling. Every size in it is worked out
+  from the display's DPI instead of being a fixed pixel count, so at 125% or 150%
+  the boxes grow with the text instead of clipping it. At 100% nothing changes:
+  the scale is 1 and every number stays exactly as it was.
 
 What is new in 1.12
 - The health window draws the cards again. The card builder was returning the
@@ -203,7 +227,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.12.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.15.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 
