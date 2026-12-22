@@ -18,20 +18,34 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Read the version from DriverTool.ps1
+      - name: Find the script and read its version
         id: ver
         shell: powershell
         run: |
-          $line = Select-String -Path DriverTool.ps1 -Pattern '^\$ScriptVersion\s*=\s*''([0-9]+(?:\.[0-9]+)*)''' | Select-Object -First 1
-          if (-not $line) { throw 'ScriptVersion not found in DriverTool.ps1' }
+          $scripts = @(Get-ChildItem -Path . -File -Filter *.ps1)
+          if ($scripts.Count -ne 1) {
+            $found = ($scripts | ForEach-Object { $_.Name }) -join ', '
+            throw ("expected exactly one .ps1 in the repository root, found " + $scripts.Count + " (" + $found + ")")
+          }
+          $scriptFile = $scripts[0]
+          $line = Select-String -LiteralPath $scriptFile.FullName -Pattern '^\$ScriptVersion\s*=\s*''([0-9]+(?:\.[0-9]+)*)''' | Select-Object -First 1
+          if (-not $line) { throw ("ScriptVersion not found in " + $scriptFile.Name) }
           $v = $line.Matches[0].Groups[1].Value
           $parts = @($v.Split('.'))
           while ($parts.Count -lt 3) { $parts += '0' }
           $sem = ($parts[0..2] -join '.')
-          Write-Host "version in script: $v -> release $sem"
+          $exe = [System.IO.Path]::GetFileNameWithoutExtension($scriptFile.Name) + '.exe'
+          $zip = ($env:GITHUB_REPOSITORY.Split('/')[-1]) + '-' + $sem + '.zip'
+          Write-Host ("script: " + $scriptFile.Name)
+          Write-Host ("version: " + $v + " -> release " + $sem)
+          Write-Host ("exe: " + $exe)
+          Write-Host ("zip: " + $zip)
+          "script=$($scriptFile.Name)" >> $env:GITHUB_OUTPUT
           "semver=$sem" >> $env:GITHUB_OUTPUT
           "tag=v$sem" >> $env:GITHUB_OUTPUT
           "filever=$sem.0" >> $env:GITHUB_OUTPUT
+          "exe=$exe" >> $env:GITHUB_OUTPUT
+          "zip=$zip" >> $env:GITHUB_OUTPUT
 
       - name: Install ps2exe from the PowerShell Gallery
         shell: powershell
@@ -39,49 +53,60 @@ jobs:
           Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
           Install-Module ps2exe -Scope CurrentUser -Force -AllowClobber
 
-      - name: Build DriverTool.exe
+      - name: Build the exe
         shell: powershell
         run: |
+          $scriptFile = '${{ steps.ver.outputs.script }}'
+          $exe = '${{ steps.ver.outputs.exe }}'
           Import-Module ps2exe
-          $exe = @{
-            inputFile   = 'DriverTool.ps1'
-            outputFile  = 'DriverTool.exe'
+          $build = @{
+            inputFile   = (Resolve-Path -LiteralPath $scriptFile).Path
+            outputFile  = $exe
             noConsole   = $true
             sta         = $true
-            title       = 'Driver Tool'
-            description = 'Devices, drivers and fixes for this Windows PC'
-            product     = 'Driver Tool'
+            title       = 'PC Care'
+            description = 'Checks this Windows PC: devices, drivers, disk, battery, memory and system health'
+            product     = 'PC Care'
             version     = '${{ steps.ver.outputs.filever }}'
           }
-          if (Test-Path 'DriverTool.ico') {
-            $exe['iconFile'] = (Resolve-Path 'DriverTool.ico').Path
-            Write-Host 'using DriverTool.ico as the exe icon'
+          $icons = @(Get-ChildItem -Path . -File -Filter *.ico)
+          if ($icons.Count -gt 0) {
+            $build['iconFile'] = $icons[0].FullName
+            Write-Host ("using " + $icons[0].Name + " as the exe icon")
           } else {
-            Write-Host 'no DriverTool.ico in the repo, building without an icon'
+            Write-Host 'no .ico in the repository, building without an icon'
           }
-          Invoke-PS2EXE @exe
-          if (-not (Test-Path 'DriverTool.exe')) { throw 'ps2exe finished but DriverTool.exe is not there' }
-          Get-Item 'DriverTool.exe' | Select-Object Name, Length
+          Invoke-PS2EXE @build
+          if (-not (Test-Path -LiteralPath $exe)) { throw ("ps2exe finished but " + $exe + " is not there") }
+          Get-Item -LiteralPath $exe | Select-Object Name, Length
 
       - name: Package the zip
         shell: powershell
         run: |
-          $ver = '${{ steps.ver.outputs.semver }}'
+          $exe = '${{ steps.ver.outputs.exe }}'
+          $zip = '${{ steps.ver.outputs.zip }}'
           New-Item -ItemType Directory -Path stage | Out-Null
-          $files = @('Driver Tool.cmd','DriverTool.ps1','DriverTool.exe','README.txt','README.md')
-          foreach ($extra in @('DriverTool.ico','Build exe.cmd','README-arabic.txt')) { if (Test-Path $extra) { $files += $extra } }
-          Copy-Item $files stage
-          Compress-Archive -Path 'stage\*' -DestinationPath "driver-tool-$ver.zip" -Force
-          Get-ChildItem "driver-tool-$ver.zip" | Select-Object Name, Length
+          $included = @()
+          $loose = @(Get-ChildItem -Path . -File | Where-Object { $_.Extension -in @('.ps1','.cmd','.ico','.txt','.md') })
+          foreach ($f in $loose) {
+            Copy-Item -LiteralPath $f.FullName -Destination 'stage'
+            $included += $f.Name
+          }
+          Copy-Item -LiteralPath $exe -Destination 'stage'
+          $included += $exe
+          Compress-Archive -Path 'stage\*' -DestinationPath $zip -Force
+          Get-ChildItem -LiteralPath $zip | Select-Object Name, Length
+          Write-Host ("zip holds: " + ($included -join ' | '))
 
       - name: Checksums
         shell: powershell
         run: |
-          $ver = '${{ steps.ver.outputs.semver }}'
+          $exe = '${{ steps.ver.outputs.exe }}'
+          $zip = '${{ steps.ver.outputs.zip }}'
           $lines = @()
-          foreach ($f in @('DriverTool.exe', "driver-tool-$ver.zip")) {
-            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
-            $lines += "$h  $f"
+          foreach ($f in @($exe, $zip)) {
+            $hash = (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower()
+            $lines += "$hash  $f"
           }
           $lines | Set-Content -Path checksums.txt -Encoding ASCII
           Get-Content checksums.txt
@@ -94,14 +119,17 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $tag = '${{ steps.ver.outputs.tag }}'
           $ver = '${{ steps.ver.outputs.semver }}'
-          $assets = @('DriverTool.exe', "driver-tool-$ver.zip", 'checksums.txt')
+          $exe = '${{ steps.ver.outputs.exe }}'
+          $zip = '${{ steps.ver.outputs.zip }}'
+          $assets = @($exe, $zip, 'checksums.txt')
+          $notes = "PC Care " + $ver + ". " + $exe + " is unsigned, so Windows may warn the first time it runs. " + $zip + " holds the exe with the script and the readme. checksums.txt has the SHA-256 of both."
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            Write-Host "release $tag already exists, replacing its assets"
+            Write-Host ("release " + $tag + " already exists, replacing its assets")
             gh release upload $tag @assets --clobber
           } else {
-            Write-Host "creating release $tag"
-            gh release create $tag @assets --title "Driver Tool $ver" --notes "Driver Tool $ver. DriverTool.exe is unsigned, so Windows may warn the first time it runs. driver-tool-$ver.zip holds the exe with the script and the readme. checksums.txt has the SHA-256 of both."
+            Write-Host ("creating release " + $tag)
+            gh release create $tag @assets --title ("PC Care " + $ver) --notes $notes
           }
-          if ($LASTEXITCODE -ne 0) { throw "gh release failed with exit code $LASTEXITCODE" }
+          if ($LASTEXITCODE -ne 0) { throw ("gh release failed with exit code " + $LASTEXITCODE) }
           gh release view $tag --json tagName,url,assets
