@@ -69,7 +69,7 @@ jobs:
           $ver = '${{ steps.ver.outputs.semver }}'
           New-Item -ItemType Directory -Path stage | Out-Null
           $files = @('Driver Tool.cmd','DriverTool.ps1','DriverTool.exe','README.txt','README.md')
-          foreach ($extra in @('DriverTool.ico','Build exe.cmd')) { if (Test-Path $extra) { $files += $extra } }
+          foreach ($extra in @('DriverTool.ico','Build exe.cmd','README-arabic.txt')) { if (Test-Path $extra) { $files += $extra } }
           Copy-Item $files stage
           Compress-Archive -Path 'stage\*' -DestinationPath "driver-tool-$ver.zip" -Force
           Get-ChildItem "driver-tool-$ver.zip" | Select-Object Name, Length

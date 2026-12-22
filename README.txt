@@ -1,68 +1,134 @@
-﻿﻿﻿Driver Tool 1.6 - اقرأني
+Driver Tool 1.7
 
-التشغيل: دبل كليك على "Driver Tool.cmd"، أو على DriverTool.exe لو بنيته. مفيش كونسول بيفضل مفتوح، ومفيش أي حاجة بتتثبت على الجهاز.
+A small window that lists every device on this PC with its current driver, asks
+Windows Update for driver updates, installs only the ones you pick, checks the
+health of the disks, the battery and the memory, and writes a full report.
 
-الـexe لوحده كفاية: من 1.6 السكربت كله جوه الـexe، فمش محتاج DriverTool.ps1 جنبه ولا أي ملف تاني. الـcmd والـps1 لسه موجودين لو حبيت تشغل من غير بناء.
+Run it: double-click "Driver Tool.cmd", or DriverTool.exe once you build it.
+No console is left open, and nothing is installed on the PC.
 
-نسخة واحدة بس: لو فتحت البرنامج وهو مفتوح بالفعل، مش هيتفتح تاني - هيجيب النافذة الشغالة قدامك ويقولك إنه مفتوح.
+The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
+need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
+run without building.
 
-مفيش فحص تلقائي: البرنامج بيفتح ويقرا أجهزة الكمبيوتر بس (قراءة محلية، ثانية واحدة)، ومش بيسأل Windows Update غير لما تدوس Start scan. وزرار Stop بيوقف البحث فعلاً لأنه بيقفل عملية البحث نفسها، مش بيخفيها بس.
+What is new in 1.7
+- Health check: a new button that reads the disks (Windows storage reliability
+  counters), the battery (design capacity against full charge capacity), the
+  memory modules, and the System log for the last seven days. Everything is
+  read-only: nothing is changed, deleted or installed.
+- Language: English is the default everywhere. Arabic is a choice in Settings.
+  Both are complete: the window, the dialogs, the fix panel, the report and the
+  backup note follow the setting, and one language never shows text from the
+  other. The log file stays English on purpose, because it is a technical file.
+- Settings are saved next to the program (DriverTool.settings.json), so a copy
+  on a USB stick keeps its own language.
 
-أيقونة: DriverTool.ico بتتحط على النافذة، ووقت بناء الـexe بتتحط جوه الـexe كمان.
+One window at a time: if you open it while it is already open, it does not open
+a second copy. It brings the running window to the front and tells you.
 
-تحديث البرنامج: مرة كل 24 ساعة بيسأل GitHub عن آخر نسخة من ريبو omar3337x/driver-tool. لو فيه أحدث بيظهر زرار Download، والملف بيتحمّل ويتأكد من checksums.txt بتاع نفس الريليز قبل ما يتحسب صح. البرنامج مش بيحدّث نفسه: بيحط الزيب في فولدر Downloads ويقولك عليه.
+No automatic scan: it opens, reads the devices locally (about a second), and
+asks Windows Update only when you press Start scan. Stop really stops the
+search, because it closes the search process itself.
 
-اللوج:
-فيه ملف DriverTool.log جنب الأداة، بيتكتب فيه كل تشغيل أول بأول: الوقت، الخطوات، التحذيرات، أي خطأ، ونتيجة كل عملية تثبيت أو نسخة احتياطية. زرار "View log" في النافذة بيفتحه. لما الملف يكبر عن نص ميجا بيتحول لـDriverTool.1.log ويبدأ ملف جديد، فبيفضل ملفين بس ومش بيكبر بلا حدود.
-اللي بيتسجل: إصدار الأداة، نسخة ويندوز، إذا كان شغال admin، عدد الأجهزة، الأجهزة اللي فيها مشكلة، نتيجة البحث في Windows Update، التحديثات المتاحة، نتيجة كل تثبيت، خطوات النسخة الاحتياطية ونتيجتها، وأي فشل في البحث أو في طلب صلاحيات UAC.
-اللي مش بيتسجل: مفيش أي توكن أو باسورد (الأداة أصلاً مابتستخدمهم)، ومفيش اسم مستخدم ولا اسم جهاز ولا سيريال، ومفيش محتوى أي ملف على الجهاز.
+The five things it does
+1. Lists every device with its current driver: name, class, status, version,
+   date, provider.
+2. Asks Windows Update for a newer driver and shows what is available, its
+   version, size and the device it belongs to.
+3. Back up drivers: copies the drivers that are installed now into a folder
+   called "Driver Backups" on the Desktop, with a how-to-restore.txt inside.
+   Windows does the copying (Export-WindowsDriver, or pnputil when that is not
+   available). Nothing is downloaded. It also tries to make a restore point.
+4. Health check: disks, battery, memory and system errors, with one plain line
+   per finding saying what it means.
+5. Writes an HTML report: every device, what is available, install results, the
+   backup, the health check, the log path, and the vendor link for each device.
+   The exact model, service tag and main board are at the top so you can find
+   the right driver on the vendor page.
 
-عايز أيقونة exe على الديسكتوب؟
-دبل كليك مرة واحدة على "Build exe.cmd". ده بينزّل أداة التجميع ps2exe من Microsoft PowerShell Gallery الرسمي (powershellgallery.com) ويثبتها للمستخدم الحالي بس، من غير أدمن، وبعدها بيطلّع DriverTool.exe جنب الملفات. بعد كده استخدم الـexe. من 1.6 الـexe مستقل: مش محتاج تسيب أي ملف جنبه. والبناء بياخد رقم النسخة الحقيقي (1.6.0.0) والأيقونة من DriverTool.ico.
+Before any install the tool takes the backup first. If the backup fails it
+installs nothing, and asks you: try without a backup or not. The default is no.
+Nothing is installed without your choice.
 
-الأداة بتعمل خمس حاجات:
-1. بتسرد كل جهاز على الكمبيوتر مع الدرايفر الحالي: الاسم، الـclass، الحالة، الإصدار، التاريخ، الشركة.
-2. بتسأل Windows Update نفسه عن أي درايفر أحدث متاح، وبتوريك المتاح وإصداره وحجمه والجهاز اللي بيخصه.
-3. زرار "Back up drivers": بينسخ درايفرات الويندوز اللي متثبتة حالياً في فولدر "Driver Backups" على الديسكتوب، وجواه ملف how-to-restore.txt فيه خطوات الرجوع. النسخ بيحصل بـWindows نفسه (Export-WindowsDriver، ولو مش متاح pnputil)، ومفيش أي تحميل من النت. وبيحاول كمان يعمل System Restore point.
-4. بتكتب كل خطوة في ملف DriverTool.log، وزرار "View log" بيفتحه.
-5. كل جهاز في التقرير جنبه اسم الشركة اللي بتعمله ولينك صفحتها الرسمية للدرايفر. ولو الشركة مش بتنزل الدرايفر بنفسها (زيSynaptics أو Broadcom)، بيتكتب (maker) والمكان الصح يبقى صفحة الشركة المصنّعة للموديل بالظبط. وفي النافذة: رايت كليك على أي جهاز، أو دبل كليك، يفتحلك الصفحة الصح للجهاز ده.
-6. لو علّمت على حاجة ودوست Install selected ووافقت، بتثبّت اللي اخترته بس، وبعدها بتقولك إيه اللي اتغيّر فعلاً.
+Fixing a device with a problem
+Right-click a device (or double-click) and choose "Fix this device". The panel
+shows the code Windows reports and what it means, the kind of problem (missing
+driver, will not start, switched off, needs a restart, resource conflict,
+driver refused, hardware not seen), the evidence the tool found, and the step it
+would take. "Skip this step" moves on.
 
-قبل أي تثبيت: الأداة بتنسخ النسخة الاحتياطية الأول، وبتكتب ده في اللوج. لو النسخ فشل، مش بتثبّت أي حاجة خالص، وبسألك: تحاول من غير نسخة احتياطية ولا لأ؟ الافتراضي "لا". مش بتثبّت حاجة من غير موافقتك.
+The only steps allowed: restart the device, turn it on, look for hardware
+changes, install the Windows Update driver (through the same path that takes the
+backup), and use a newer driver already on the PC.
 
-إصلاح جهاز فيه مشكلة:
-رايت كليك على الجهاز (أو دبل كليك) واختار "Fix this device". هتلاقي لوحة صغيرة فيها:
-- الكود اللي ويندوز بيقوله ومعناه بالعربي المفهوم، ونوع المشكلة (ناقص درايفر / مش بيقوم / متوقف / محتاج ريستارت / تعارض موارد / ويندوز رافض الدرايفر / مش شايف الهاردوير).
-- الدليل اللي الأداة لقيته: في درايفر متثبت؟ Windows Update عنده حاجة للجهاز ده؟ في درايفر أحدث موجود أصلاً على الكمبيوتر؟
-- الخطوة اللي هي تتعمل، وزرار "Skip this step" لو مش عايزها.
+After each step it reads the device again and shows the code before and after.
+If it is fixed it stops. If not, it tries the next step once and then says there
+is no safe step left and gives you the vendor page.
 
-الخطوات المسموحة بس: إعادة تشغيل الجهاز، تفعيله، بحث عن تغييرات في الهاردوير، تثبيت درايفر من Windows Update (بيمشي على نفس مسار التثبيت اللي فيه نسخة احتياطية)، واستخدام درايفر أحدث موجود على الجهاز نفسه.
+"Fix all safe" runs one step on each device with a problem, with one
+confirmation. Display, network, storage, keyboard and mouse devices are left out
+of the bulk action, and get an extra confirmation when you do them yourself.
 
-بعد كل خطوة الأداة بتقرا حالة الجهاز تاني وتقولك الكود قبل وبعد. لو اتحلت بتقف. لو لأ بتجرب الخطوة اللي بعدها مرة واحدة بس وبعدها بتقولك مفيش خطوة آمنة تانية وتديك صفحة الشركة.
+What it never does: it does not delete a driver, does not edit the registry,
+does not restart the PC, and does not bypass a signature warning.
 
-زرار "Fix all safe": خطوة واحدة لكل جهاز فيه مشكلة، بموافقة واحدة. كروت الشاشة والشبكة والتخزين والكيبورد والماوس مستبعدين تماماً من الإصلاح الجماعي، وبياخدوا تأكيد زيادة لو عملتهم بنفسك.
+Putting an old driver back
+1. Device Manager, right-click the device, Properties, Driver tab, Roll back
+   driver. This works while Windows still keeps the previous driver, which is
+   usually right after an update.
+2. If that button is greyed out: Update driver, Browse my computer, pick the
+   backup folder, tick Include subfolders, Next.
+3. If the PC itself misbehaves: System Restore, choose the point named
+   "Driver Tool".
+4. If the screen or the network stops working: hold Shift while clicking
+   Restart to get into Safe Mode, then do step 1 or 2 there.
 
-اللي مش بتعمله: مش بتمسح درايفر، مش بتعدل ريجستري، مش بتعمل ريستارت، ومش بتتخطى تحذير توقيع.
+Reading the health check
+- Disks: Windows reports health, temperature, wear, read and write errors and
+  power-on hours for each physical disk. Wear and error counters are what
+  Windows exposes, not the full SMART table, and a disk can still fail while
+  its counters look fine. The verdict line is a warning, not a guarantee.
+- Battery: design capacity against full charge capacity is the health
+  percentage, plus the cycle count and the current charge.
+- Memory: the modules Windows reports, their slots and speed. Reading the
+  modules is not a test. If Windows reports crashes, a memory test needs a
+  restart: Start, type Windows Memory Diagnostic, let it run.
+- System errors: critical and error events from the System log for the last
+  seven days, grouped by source and event ID, with a plain line for the ones
+  that matter (unexpected shutdown, disk errors, hardware errors, crashes).
 
-كود جديد؟ التصنيف بيحصل من اسم الكود (زي FAILED_START أو DISABLED أو NEED_RESTART) ومن حالة الجهاز نفسه، مش من رقمه. يعني أي كود جديد ليه نفس نوع الاسم هيتصنف صح من غير ما نضيفه لقايمة.
+Report and privacy
+"Open report" writes an HTML report with everything above. It contains the
+service tag of your PC, so take care who you send it to. The .txt next to it is
+the plain technical version, in English, like the log.
 
-إزاي ترجّع درايفر قديم لو حصلت مشكلة:
-1. Device Manager، رايت كليك على الجهاز، Properties، تبويب Driver، وبعدين Roll back driver. ده بيشتغل لو ويندوز لسه محتفظ بالدرايفر القديم (غالباً بعد التحديث على طول).
-2. لو الزرار مش متاح: Update driver، وبعدها Browse my computer، وحدد فولدر النسخة الاحتياطية وعلّم على Include subfolders، وبعدين Next.
-3. لو الجهاز نفسه بايظ: System Restore واختار النقطة اللي اسمها Driver Tool.
-4. لو الشاشة أو الشبكة وقعت: Shift + Restart تدخل Safe Mode، ونفّذ خطوة 1 أو 2 من هناك.
+The log
+DriverTool.log sits next to the tool and records each run step by step: the
+time, the steps, warnings, errors and the result of every install or backup.
+"View log" opens it. When it passes half a megabyte it rotates to
+DriverTool.1.log, so only two files are kept. It does not record tokens or
+passwords (the tool uses none), user name, machine name, serial number or the
+content of any file.
 
-زرار "Open report" بيفتح تقرير HTML كامل: كل الأجهزة، المتاح، نتيجة التثبيت، النسخة الاحتياطية، مسار اللوج، وخطوات الرجوع، ولينك الشركة لكل جهاز.
-وفوق في التقرير: موديل الجهاز بالظبط، والـservice tag أو السيريال، ولوحة الأم، عشان تقدر تلاقي الدرايفر الصح على صفحة الشركة.
-ملاحظة: التقرير فيه الـservice tag بتاع جهازك، فخد بالك لو هتبعته لحد.
+Building the exe
+Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
+official PowerShell Gallery (powershellgallery.com), installs it for the current
+user only, without admin, and produces DriverTool.exe next to the files. The
+build takes the real version number (1.7.0.0) and the icon from DriverTool.ico.
+The ps2exe module stays installed for this user. To remove it:
+  Uninstall-Module ps2exe
 
-اللي مش بتغطيه:
-- BIOS وfirmware: بتتعمل من صفحة الشركة المصنّعة (اللينك في التقرير).
-- درايفرات كارت الشاشة والـchipset: من NVIDIA / AMD / Intel مباشرة، مش من Windows Update (اللينك في التقرير).
-- أي حاجة Windows Update مش ناشرها للجهاز ده.
-- مش بترجّع الدرايفر القديم لوحدها. بتنسخ الحالي وتقولك خطوات الرجوع.
-- مش بتعمل ريستارت لوحدها. لو محتاج ريستارت هتقولك.
-- التثبيت والنسخ الاحتياطي محتاجين صلاحيات admin، فهيطلب UAC.
-- النسخة الاحتياطية بتاخد مساحة على الديسكتوب (ممكن توصل مئات الميجا). تقدر تمسح الفولدرات القديمة في أي وقت.
+What it does not cover
+- BIOS and firmware: done from the maker page (link in the report).
+- Graphics and chipset drivers: from NVIDIA / AMD / Intel directly, not from
+  Windows Update (link in the report).
+- Anything Windows Update has not published for this device.
+- It does not put an old driver back by itself. It copies the current ones and
+  tells you the steps.
+- It does not restart the PC. It tells you when a restart is needed.
+- Install and backup need admin rights, so Windows asks for permission.
+- The backup takes disk space on the Desktop (hundreds of megabytes). You can
+  delete old folders at any time.
 
-مفيش أي ملف بيتحمّل من أي موقع تاني، ومفيش أي حاجة بتتثبّت من غير اختيارك.
+No file is downloaded from any other site, and nothing is installed without
+your choice.

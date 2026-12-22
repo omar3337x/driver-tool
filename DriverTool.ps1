@@ -1,13 +1,17 @@
 ﻿<#
-  Driver Tool 1.6
+  Driver Tool 1.7
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
-  you pick. It also writes an HTML report and gives the official vendor pages
+  you pick. It also checks the health of the disks, the battery, the memory and
+  the System log, writes an HTML report, and gives the official vendor pages
   for hardware whose real driver does not come from Windows Update.
+
+  Two languages: English by default, Arabic from Settings. Every visible string
+  comes from one table, so the two never mix. The log stays English.
 
   Modes:
     -Mode Gui     (default) the window
-    -Mode Worker  background scan / backup / install, writes a JSON result file
+    -Mode Worker  background scan / backup / install / health, writes a JSON result file
 
   Windows 10 / 11, Windows PowerShell 5.1. No external modules, no installers.
 #>
@@ -17,7 +21,7 @@ param(
     [ValidateSet('','Gui','Worker','Launch','Build')]
     [string]$Mode = '',
 
-    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck')]
+    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health')]
     [string]$WorkerTask = '',
 
     [string]$OutFile = '',
@@ -40,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.6'
+$ScriptVersion = '1.7'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -48,6 +52,578 @@ $script:LogLines = New-Object System.Collections.ArrayList
 $script:Warnings = New-Object System.Collections.ArrayList
 $script:LogPath = ''
 $script:LogRole = 'gui'
+# =====================================================================
+# Language. English is the default; Arabic is a choice in Settings.
+# Every visible string comes from this table, so one language never
+# leaks into the other. The log stays English on purpose: it is a
+# technical file, not part of the interface.
+# =====================================================================
+
+$script:Lang = 'en'
+$script:Str = @{
+
+    'app.subtitle'            = @{ en = 'Devices, drivers and fixes for this PC   ·   version {0}'; ar = 'الأجهزة والدرايفرات وإصلاحها على الكمبيوتر ده   ·   نسخة {0}' }
+    'app.machine'             = @{ en = ''; ar = '' }
+
+    'btn.scan'                = @{ en = 'Start scan'; ar = 'ابدأ الفحص' }
+    'btn.stop'                = @{ en = 'Stop'; ar = 'وقف' }
+    'btn.install'             = @{ en = 'Install selected'; ar = 'ثبّت المختار' }
+    'btn.selectAll'           = @{ en = 'Select all'; ar = 'اختار الكل' }
+    'btn.clearAll'            = @{ en = 'Clear all'; ar = 'شيل الاختيار' }
+    'btn.backup'              = @{ en = 'Back up drivers'; ar = 'نسخة احتياطية للدرايفرات' }
+    'btn.fixAll'              = @{ en = 'Fix all safe'; ar = 'إصلاح الآمن' }
+    'btn.log'                 = @{ en = 'View log'; ar = 'اللوج' }
+    'btn.report'              = @{ en = 'Open report'; ar = 'التقرير' }
+    'btn.close'               = @{ en = 'Close'; ar = 'إغلاق' }
+    'btn.download'            = @{ en = 'Download update'; ar = 'نزّل التحديث' }
+    'btn.settings'            = @{ en = 'Settings'; ar = 'الإعدادات' }
+    'btn.openFolder'          = @{ en = 'Open the folder'; ar = 'افتح الفولدر' }
+    'btn.yes'                 = @{ en = 'Yes'; ar = 'أيوه' }
+    'btn.no'                  = @{ en = 'No'; ar = 'لأ' }
+    'btn.ok'                  = @{ en = 'OK'; ar = 'تمام' }
+
+    'grp.updates'             = @{ en = '  Driver updates available from Windows Update'; ar = '  تحديثات الدرايفرات المتاحة من Windows Update' }
+    'grp.devices'             = @{ en = '  Devices on this computer'; ar = '  الأجهزة على الكمبيوتر ده' }
+    'grp.diag'                = @{ en = '  Health check'; ar = '  فحص الصحة' }
+
+    'col.update'              = @{ en = 'Update'; ar = 'التحديث' }
+    'col.version'             = @{ en = 'Version'; ar = 'الإصدار' }
+    'col.size'                = @{ en = 'Size'; ar = 'الحجم' }
+    'col.deviceOnPc'          = @{ en = 'Device on this PC'; ar = 'الجهاز على الكمبيوتر' }
+    'col.device'              = @{ en = 'Device'; ar = 'الجهاز' }
+    'col.class'               = @{ en = 'Class'; ar = 'النوع' }
+    'col.status'              = @{ en = 'Status'; ar = 'الحالة' }
+    'col.drvVersion'          = @{ en = 'Driver version'; ar = 'إصدار الدرايفر' }
+    'col.date'                = @{ en = 'Date'; ar = 'التاريخ' }
+    'col.provider'            = @{ en = 'Provider'; ar = 'الشركة' }
+
+    'filter.all'              = @{ en = 'All devices'; ar = 'كل الأجهزة' }
+    'filter.updates'          = @{ en = 'Only devices with an update'; ar = 'الأجهزة اللي ليها تحديث بس' }
+    'filter.problems'         = @{ en = 'Only devices with a problem'; ar = 'الأجهزة اللي فيها مشكلة بس' }
+
+    'hint.rightClick'         = @{ en = 'Right-click a device: fix it, or open its driver page'; ar = 'رايت كليك على أي جهاز: إصلاحه، أو صفحة الدرايفر بتاعته' }
+    'hint.nothingInstalled'   = @{ en = 'Nothing is installed until you tick an update, press Install, and confirm.'; ar = 'مفيش أي حاجة بتتثبت غير لما تعلّم على تحديث وتدوس تثبيت وتوافق.' }
+
+    'status.starting'         = @{ en = 'Starting...'; ar = 'بيبدأ...' }
+    'status.readingDevices'   = @{ en = 'Reading devices...'; ar = 'بيقرا الأجهزة...' }
+    'status.devicesFound'     = @{ en = '{0} devices found. Press Start scan when you want the Windows Update check.'; ar = '{0} جهاز. دوس ابدأ الفحص لما تحب يسأل Windows Update.' }
+    'status.notScanned'       = @{ en = 'Not scanned yet. Press Start scan to ask Windows Update.'; ar = 'لسه مفيش فحص. دوس ابدأ الفحص عشان يسأل Windows Update.' }
+    'status.scanning'         = @{ en = 'Asking Windows Update for driver updates. This can take up to two minutes.'; ar = 'بيسأل Windows Update عن تحديثات الدرايفرات. ممكن ياخد لحد دقيقتين.' }
+    'status.scanStopped'      = @{ en = 'Stopped. The Windows Update search was cancelled, nothing was changed.'; ar = 'اتوقف. البحث في Windows Update اتلغى، ومفيش أي حاجة اتغيرت.' }
+    'status.stopped'          = @{ en = 'Stopped. Nothing was changed.'; ar = 'اتوقف. مفيش أي حاجة اتغيرت.' }
+    'status.updatesAvailable' = @{ en = '{0} driver update(s) available. Nothing is installed until you tick one and press Install.'; ar = '{0} تحديث درايفر متاح. مفيش أي حاجة بتتثبت غير لما تعلّم وتدوس تثبيت.' }
+    'status.noUpdates'        = @{ en = 'Windows Update has no newer driver for this PC right now.'; ar = 'Windows Update ماعندهوش درايفر أحدث للكمبيوتر ده دلوقتي.' }
+    'status.noUpdatesLong'    = @{ en = 'No driver updates from Windows Update. Graphics, chipset and BIOS drivers come from the vendor - open the report for the links.'; ar = 'مفيش تحديثات من Windows Update. درايفرات كارت الشاشة والـchipset والـBIOS بتيجي من الشركة - افتح التقرير للينكات.' }
+    'status.wuFailed'         = @{ en = 'Windows Update could not be searched.'; ar = 'مش قادر يسأل Windows Update.' }
+    'status.wuFailedSummary'  = @{ en = 'Windows Update search failed.'; ar = 'البحث في Windows Update فشل.' }
+    'status.installing'       = @{ en = 'Copying the current drivers to a backup folder first, then installing {0} update(s). This can take a few minutes.'; ar = 'بينسخ الدرايفرات الحالية في فولدر نسخة احتياطية الأول، وبعدها يثبّت {0} تحديث. ممكن ياخد كام دقيقة.' }
+    'status.installingNoBk'   = @{ en = 'Installing without a backup, as you chose.'; ar = 'بيثبّت من غير نسخة احتياطية، زي ما اخترت.' }
+    'status.installNotStart'  = @{ en = 'The install did not start.'; ar = 'التثبيت مابدأش.' }
+    'status.backupWorking'    = @{ en = 'Copying the drivers that are on this PC now. Windows may ask for permission.'; ar = 'بينسخ الدرايفرات اللي على الكمبيوتر دلوقتي. ويندوز ممكن يطلب صلاحية.' }
+    'status.backupNotStart'   = @{ en = 'The backup did not start.'; ar = 'النسخة الاحتياطية مابدأتش.' }
+    'status.backupDone'       = @{ en = 'Driver backup: {0}'; ar = 'نسخة احتياطية للدرايفرات: {0}' }
+    'status.backupFailed'     = @{ en = 'The driver backup did not work.'; ar = 'النسخة الاحتياطية ماعملتش.' }
+    'status.bulkWorking'      = @{ en = 'Trying one safe step on {0} device(s). Windows may ask for permission.'; ar = 'بيجرّب خطوة آمنة واحدة على {0} جهاز. ويندوز ممكن يطلب صلاحية.' }
+    'status.bulkDone'         = @{ en = 'Done with the bulk step. Check the device list for what changed.'; ar = 'خلصت خطوة الإصلاح الجماعي. بص على قايمة الأجهزة عشان تشوف إيه اللي اتغير.' }
+    'status.report'           = @{ en = 'Report: {0}'; ar = 'التقرير: {0}' }
+    'status.timeoutTask'      = @{ en = 'The task took too long and was stopped. Check the internet connection and press Start scan again.'; ar = 'المهمة خدت وقت أطول من اللازم فاتوقفت. اتأكد من النت ودوس ابدأ الفحص تاني.' }
+    'status.timeoutBackup'    = @{ en = 'The backup took too long and was stopped. Nothing was installed.'; ar = 'النسخة الاحتياطية خدت وقت أطول من اللازم فاتوقفت. مفيش أي حاجة اتثبتت.' }
+    'status.timeoutInstall'   = @{ en = 'The install took too long to answer. Open the report to see how far it got.'; ar = 'التثبيت خد وقت أطول من اللازم. افتح التقرير عشان تشوف وصل لفين.' }
+    'status.updateFound'      = @{ en = 'Version {0} is on GitHub. The download is checked against the release checksums.txt.'; ar = 'نسخة {0} موجودة على GitHub. الملف بيتأكد من checksums.txt بتاع نفس الريلز.' }
+    'status.updateDownloading'= @{ en = 'Downloading the update...'; ar = 'بينزّل التحديث...' }
+    'status.updateVerified'   = @{ en = 'Update downloaded and verified: {0}'; ar = 'التحديث اتنزّل واتأكد: {0}' }
+    'status.updateNoSums'     = @{ en = 'Update not verified, file deleted.'; ar = 'التحديث ماتأكدش، والملف اتمسح.' }
+    'status.updateBadSum'     = @{ en = 'Update failed the checksum, file deleted.'; ar = 'التحديث ماطابقش الـchecksum، والملف اتمسح.' }
+    'status.problemReading'   = @{ en = 'Problem while reading the result: {0}'; ar = 'مشكلة وأنا بقرا النتيجة: {0}' }
+    'status.resultUnreadable' = @{ en = 'The result could not be read.'; ar = 'النتيجة مقدرتش تتقري.' }
+    'status.scriptMissing'    = @{ en = 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'; ar = 'DriverTool.ps1 مش موجود جنب البرنامج. سيبه في نفس الفولدر بتاع DriverTool.exe.' }
+
+    'dlg.confirmInstall.title'= @{ en = 'Confirm install'; ar = 'تأكيد التثبيت' }
+    'dlg.confirmInstall.body' = @{ en = 'Install these {0} driver update(s)?' + "`r`n`r`n" + '{1}' + "`r`n" + 'First the tool copies the drivers that are on this PC now to a folder on the Desktop (Driver Backups). If that copy fails, nothing is installed.' + "`r`n`r`n" + 'Windows may ask to restart afterwards. Nothing else on the PC is touched.'; ar = 'أثبّت {0} تحديث درايفر دول؟' + "`r`n`r`n" + '{1}' + "`r`n" + 'الأداة هتنسخ درايفرات الكمبيوتر الحالية في فولدر Driver Backups على الديسكتوب الأول. لو النسخ فشل، مش هيثبّت حاجة.' + "`r`n`r`n" + 'ويندوز ممكن يطلب ريستارت بعدها. مفيش أي حاجة تانية على الكمبيوتر هتتلمس.' }
+    'dlg.pickFirst'           = @{ en = 'Tick at least one update first.'; ar = 'علّم على تحديث واحد على الأقل الأول.' }
+    'dlg.done.title'          = @{ en = 'Done'; ar = 'خلص' }
+    'dlg.done.installed'      = @{ en = 'Installed {0} of {1}.'; ar = 'اتثبت {0} من {1}.' }
+    'dlg.done.failed'         = @{ en = '{0} did not install.'; ar = '{0} ماتثبتوش.' }
+    'dlg.done.changed'        = @{ en = '{0} device(s) changed.'; ar = '{0} جهاز اتغير.' }
+    'dlg.done.restart'        = @{ en = 'Restart the PC to finish.'; ar = 'اعمل ريستارت للكمبيوتر عشان يكمل.' }
+    'dlg.done.report'         = @{ en = 'Full report: {0}'; ar = 'التقرير الكامل: {0}' }
+    'dlg.done.backup'         = @{ en = 'Backup of the old drivers: {0}'; ar = 'نسخة الدرايفرات القديمة: {0}' }
+
+    'dlg.backupDone.title'    = @{ en = 'Backup'; ar = 'النسخة الاحتياطية' }
+    'dlg.backupDone.body'     = @{ en = 'Backup done.' + "`r`n`r`n" + '{0} driver package(s), {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'Restore point: {3}' + "`r`n`r`n" + 'Open the folder?'; ar = 'النسخة الاحتياطية خلصت.' + "`r`n`r`n" + '{0} درايفر، {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'نقطة الاستعادة: {3}' + "`r`n`r`n" + 'أفتح الفولدر؟' }
+    'dlg.backupFailed.title'  = @{ en = 'Backup'; ar = 'النسخة الاحتياطية' }
+    'dlg.backupFailed.body'   = @{ en = 'The driver backup did not work.' + "`r`n`r`n" + '{0}'; ar = 'النسخة الاحتياطية ماعملتش.' + "`r`n`r`n" + '{0}' }
+    'dlg.backupBlocked.title' = @{ en = 'Backup failed'; ar = 'النسخة الاحتياطية فشلت' }
+    'dlg.backupBlocked.body'  = @{ en = 'Nothing was installed. The PC is exactly as it was.' + "`r`n`r`n" + 'The backup did not work: {0}' + "`r`n`r`n" + 'Install the selected updates anyway, without a backup?'; ar = 'مفيش أي حاجة اتثبتت. الكمبيوتر زي ما هو.' + "`r`n`r`n" + 'النسخة الاحتياطية ماعملتش: {0}' + "`r`n`r`n" + 'أثبّت التحديثات المختارة برضه، من غير نسخة احتياطية؟' }
+    'dlg.nothingInstalled'    = @{ en = 'Nothing was installed: the driver backup did not work.'; ar = 'مفيش أي حاجة اتثبتت: النسخة الاحتياطية ماعملتش.' }
+    'dlg.selectionLost'       = @{ en = 'The selection was lost. Tick the updates again and press Install selected.'; ar = 'الاختيار ضاع. علّم على التحديثات تاني ودوس ثبّت المختار.' }
+
+    'dlg.update.title'        = @{ en = 'Update'; ar = 'التحديث' }
+    'dlg.update.body'         = @{ en = 'Downloaded and checked against the release checksums.txt.' + "`r`n`r`n" + '{0}' + "`r`n`r`n" + 'Unzip it over the folder you run the tool from when you are ready. The tool does not replace itself.' + "`r`n`r`n" + 'Open the folder now?'; ar = 'اتنزّل واتأكد من checksums.txt بتاع الريلز.' + "`r`n`r`n" + '{0}' + "`r`n`r`n" + 'فك الضغط فوق الفولدر اللي بتشغل منه الأداة لما تكون جاهز. الأداة مش بتستبدل نفسها.' + "`r`n`r`n" + 'أفتح الفولدر دلوقتي؟' }
+    'dlg.update.noSums.title' = @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.noSums.body'  = @{ en = 'That release does not publish both the zip and checksums.txt, so nothing was downloaded.'; ar = 'الريلز ده مش ناشر الزيب وchecksums.txt مع بعض، فمفيش حاجة اتنزّلت.' }
+    'dlg.update.badSums.title'= @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.badSums.body' = @{ en = 'checksums.txt has no line for {0}, so the download was deleted and nothing is trusted.'; ar = 'checksums.txt مفيهوش سطر للملف {0}، فالملف اتمسح ومفيش حاجة اتعتمدت.' }
+    'dlg.update.mismatch.title'= @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.mismatch.body'= @{ en = 'The downloaded file does not match the checksum in the release, so it was deleted. Nothing was run.'; ar = 'الملف اللي اتنزّل مش مطابق للـchecksum اللي في الريلز، فاتمسح. مفيش أي حاجة اتشغلت.' }
+
+    'dlg.settings.title'      = @{ en = 'Settings'; ar = 'الإعدادات' }
+    'dlg.settings.language'   = @{ en = 'Language'; ar = 'اللغة' }
+    'dlg.settings.languageNote' = @{ en = 'The window and the report follow this. The log stays in English.'; ar = 'النافذة والتقرير بيتبعوا الاختيار ده. اللوج بيفضل إنجليزي.' }
+    'dlg.settings.saved'      = @{ en = 'Saved.'; ar = 'اتحفظ.' }
+    'dlg.settings.save'       = @{ en = 'Save'; ar = 'حفظ' }
+    'dlg.settings.cancel'     = @{ en = 'Cancel'; ar = 'إلغاء' }
+
+    'err.couldNotOpen'        = @{ en = 'Could not open the report.'; ar = 'مقدرتش أفتح التقرير.' }
+    'err.couldNotWriteReport' = @{ en = 'Could not write the report.'; ar = 'مقدرتش أكتب التقرير.' }
+    'err.scanFailed'          = @{ en = 'Scan failed.'; ar = 'الفحص فشل.' }
+    'err.installFailed'       = @{ en = 'Install failed.'; ar = 'التثبيت فشل.' }
+    'err.stopFailed'          = @{ en = 'Could not stop the scan.'; ar = 'مقدرتش أوقف الفحص.' }
+    'err.backupStart'         = @{ en = 'The backup could not start.'; ar = 'النسخة الاحتياطية مابدأتش.' }
+    'err.bulkStart'           = @{ en = 'The bulk fix could not start.'; ar = 'الإصلاح الجماعي مابدأش.' }
+    'err.openBrowser'         = @{ en = 'Could not open the browser.'; ar = 'مقدرتش أفتح المتصفح.' }
+    'err.openVendorPage'      = @{ en = 'Could not open the vendor page.'; ar = 'مقدرتش أفتح صفحة الشركة.' }
+    'err.fixPanel'            = @{ en = 'Could not open the fix panel.'; ar = 'مقدرتش أفتح لوحة الإصلاح.' }
+    'err.fixStep'             = @{ en = 'The step failed.'; ar = 'الخطوة فشلت.' }
+    'err.download'            = @{ en = 'The update could not be downloaded.'; ar = 'التحديث ماعرفش يتنزّل.' }
+    'err.startup'             = @{ en = 'Startup failed.'; ar = 'البداية فشلت.' }
+    'err.readDevices'         = @{ en = 'Could not read the devices on this PC.'; ar = 'مقدرتش أقرا أجهزة الكمبيوتر.' }
+    'err.fatal'               = @{ en = 'Driver Tool stopped.'; ar = 'أداة الدرايفر وقفت.' }
+
+    'already.title'           = @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'already.body'            = @{ en = 'Driver Tool is already open.' + "`r`n`r`n" + 'That window has been brought to the front.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'جبتلك النافذة اللي شغالة قدامك.' }
+    'already.bodyNoWindow'    = @{ en = 'Driver Tool is already open.' + "`r`n`r`n" + 'Look for it on the taskbar.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'بص عليها في التاسك بار.' }
+}
+
+$script:Settings = $null
+
+function Get-DataDir {
+    # Settings and the update cache live next to the program, so a copy on a USB
+    # stick keeps its own settings. If that folder cannot be written, the user's
+    # local app data folder is used instead.
+    $self = ''
+    try { $self = Get-SelfPath } catch { $self = '' }
+    $base = ''
+    if ($self) { try { $base = Split-Path -Parent $self } catch { $base = '' } }
+    if ($base -and (Test-Path -LiteralPath $base)) {
+        $probe = Join-Path $base ('.dt-write-' + [guid]::NewGuid().ToString('N') + '.tmp')
+        try {
+            [System.IO.File]::WriteAllText($probe, 'x')
+            Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+            return $base
+        } catch { }
+    }
+    $local = ''
+    try { $local = [string]$env:LOCALAPPDATA } catch { $local = '' }
+    if (-not $local) { try { $local = [Environment]::GetFolderPath('LocalApplicationData') } catch { $local = '' } }
+    if (-not $local) { return (Get-OutDir) }
+    $dir = Join-Path $local 'DriverTool'
+    try { if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null } } catch { }
+    return $dir
+}
+
+function Get-SettingsPath { return (Join-Path (Get-DataDir) 'DriverTool.settings.json') }
+
+function Read-Settings {
+    $h = @{}
+    try {
+        $p = Get-SettingsPath
+        if (Test-Path -LiteralPath $p) {
+            $raw = [System.IO.File]::ReadAllText($p)
+            if ($raw -and $raw.Trim()) {
+                $obj = $raw | ConvertFrom-Json
+                foreach ($prop in $obj.PSObject.Properties) { $h[$prop.Name] = $prop.Value }
+            }
+        }
+    } catch { }
+    return $h
+}
+
+function Save-Settings {
+    param($Hash)
+    try {
+        $p = Get-SettingsPath
+        $obj = [ordered]@{}
+        if ($null -ne $Hash) {
+            foreach ($k in @($Hash.Keys)) { $obj[[string]$k] = $Hash[$k] }
+        }
+        $json = ($obj | ConvertTo-Json -Depth 4)
+        [System.IO.File]::WriteAllText($p, $json, (New-Object System.Text.UTF8Encoding($false)))
+        return $true
+    } catch {
+        try { Warn-Line ('could not save settings: ' + $_.Exception.Message) } catch { }
+        return $false
+    }
+}
+
+function Get-Setting {
+    param([string]$Name, $Default)
+    if ($null -eq $script:Settings) { return $Default }
+    if ($script:Settings.ContainsKey($Name)) { return $script:Settings[$Name] }
+    return $Default
+}
+
+function Set-Setting {
+    param([string]$Name, $Value)
+    if ($null -eq $script:Settings) { $script:Settings = @{} }
+    $script:Settings[$Name] = $Value
+    return (Save-Settings $script:Settings)
+}
+
+function Initialize-Language {
+    if ($null -eq $script:Settings) { $script:Settings = Read-Settings }
+    $l = [string](Get-Setting 'language' 'en')
+    if ($l -eq 'ar') { $script:Lang = 'ar' } else { $script:Lang = 'en' }
+}
+
+function T {
+    param([string]$Key, [string]$Fallback = '')
+    $e = $null
+    try { $e = $script:Str[$Key] } catch { $e = $null }
+    if ($null -eq $e) { if ($Fallback) { return $Fallback }; return $Key }
+    $v = [string]$e[$script:Lang]
+    if (-not $v) { $v = [string]$e['en'] }
+    if (-not $v) { if ($Fallback) { return $Fallback }; return $Key }
+    return $v
+}
+
+function T-Fmt {
+    param([string]$Key, [object[]]$Values)
+    $t = T $Key
+    if ($null -eq $Values -or $Values.Count -eq 0) { return $t }
+    try { return ($t -f $Values) } catch { return $t }
+}
+
+function Test-ArabicMode { return ($script:Lang -eq 'ar') }
+
+# ---- backup note strings ----
+$script:Str['note.title'] = @{ en = 'Driver Tool {0} - backup of the drivers on this PC'; ar = 'أداة الدرايفر {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
+$script:Str['note.machine'] = @{ en = 'Machine        : {0}'; ar = 'الجهاز         : {0}' }
+$script:Str['note.taken'] = @{ en = 'Taken          : {0}'; ar = 'وقت النسخ      : {0}' }
+$script:Str['note.method'] = @{ en = 'Copied with    : {0}'; ar = 'اتنسخت بـ      : {0}' }
+$script:Str['note.packages'] = @{ en = 'Driver packages: {0}'; ar = 'عدد الدرايفرات : {0}' }
+$script:Str['note.folder'] = @{ en = 'Folder         : {0}'; ar = 'الفولدر        : {0}' }
+$script:Str['note.restore'] = @{ en = 'Restore point  : {0}'; ar = 'نقطة الاستعادة : {0}' }
+$script:Str['note.what1'] = @{ en = 'This folder holds the driver packages Windows already had installed, copied out by Windows itself. Nothing was downloaded from the internet.'; ar = 'الفولدر ده فيه نسخة من درايفرات الويندوز اللي كانت متثبتة، ونسخها ويندوز نفسه. مفيش أي حاجة اتحمّلت من النت.' }
+$script:Str['note.head'] = @{ en = '--- How to put an old driver back ---'; ar = '--- إزاي ترجّع درايفر قديم ---' }
+$script:Str['note.s1'] = @{ en = '1. Device Manager -> right-click the device -> Properties -> Driver -> Roll back driver. This works while Windows still keeps the previous driver, which is usually right after an update.'; ar = '1. Device Manager -> رايت كليك على الجهاز -> Properties -> Driver -> Roll back driver. ده بيشتغل طول ما ويندوز لسه محتفظ بالدرايفر القديم، وده غالباً بعد التحديث على طول.' }
+$script:Str['note.s2'] = @{ en = '2. If that button is greyed out: Device Manager -> right-click the device -> Update driver -> Browse my computer -> pick this folder (tick Include subfolders) -> Next.'; ar = '2. لو الزرار مش متاح: Device Manager -> رايت كليك على الجهاز -> Update driver -> Browse my computer -> اختار الفولدر ده (علّم على Include subfolders) -> Next.' }
+$script:Str['note.s3'] = @{ en = '3. If the PC itself misbehaves: Start -> "Create a restore point" -> System Restore -> choose the point named "Driver Tool".'; ar = '3. لو الجهاز نفسه بايظ: Start -> "Create a restore point" -> System Restore -> اختار النقطة اللي اسمها "Driver Tool".' }
+$script:Str['note.s4'] = @{ en = '4. If the screen or the network stops working: hold Shift while you click Restart to get into Safe Mode, then do step 1 or 2 there.'; ar = '4. لو الشاشة أو الشبكة وقعت: دوس Restart وانت ماسك Shift عشان تدخل Safe Mode، وبعدها اعمل خطوة 1 أو 2 هناك.' }
+$script:Str['bk.notAttempted'] = @{ en = 'not attempted'; ar = 'ماتجربتش' }
+$script:Str['bk.sysProtOff'] = @{ en = 'System Protection is turned off on this PC, so no restore point was made.'; ar = 'حماية النظام مقفولة على الكمبيوتر ده، فمفيش نقطة استعادة اتعملت.' }
+$script:Str['bk.failed'] = @{ en = 'Windows did not make a restore point: {0}'; ar = 'ويندوز ماعملش نقطة استعادة: {0}' }
+$script:Str['bk.created'] = @{ en = 'Restore point created.'; ar = 'نقطة الاستعادة اتعملت.' }
+$script:Str['bk.noPoint'] = @{ en = 'Windows accepted the request but added no restore point. Windows normally allows one restore point every 24 hours, and System Protection may be off. The driver files are still backed up.'; ar = 'ويندوز قبل الطلب بس ماضافش نقطة استعادة. ويندوز عادةً بيسمح بنقطة واحدة كل 24 ساعة، وممكن حماية النظام تكون مقفولة. ملفات الدرايفرات متنسخة برضه.' }
+$script:Str['bk.notAttemptedReason'] = @{ en = 'Restore point not attempted: {0}'; ar = 'نقطة الاستعادة ماتجربتش: {0}' }
+
+# ---- health check strings ----
+$script:Str['diag.title'] = @{ en = 'Health check'; ar = 'فحص الصحة' }
+$script:Str['diag.run'] = @{ en = 'Run the check'; ar = 'ابدأ الفحص' }
+$script:Str['diag.working'] = @{ en = 'Reading the disks, the battery, the memory and the System log...'; ar = 'بيقرا الأقراص والبطارية والرام ولوج النظام...' }
+$script:Str['diag.readOnly'] = @{ en = 'Everything here is read-only. Nothing is changed, deleted or installed.'; ar = 'كل اللي هنا قراءة بس. مفيش أي حاجة بتتغير أو بتتمسح أو بتتثبت.' }
+$script:Str['diag.disks'] = @{ en = 'Disks'; ar = 'الأقراص' }
+$script:Str['diag.battery'] = @{ en = 'Battery'; ar = 'البطارية' }
+$script:Str['diag.memory'] = @{ en = 'Memory'; ar = 'الرام' }
+$script:Str['diag.errors'] = @{ en = 'System errors, last 7 days'; ar = 'أخطاء النظام، آخر 7 أيام' }
+$script:Str['diag.noDisks'] = @{ en = 'Windows did not report any disk on this PC.'; ar = 'ويندوز مابلّغش عن أي قرص على الكمبيوتر ده.' }
+$script:Str['diag.diskLine'] = @{ en = '{0}   ·   {1}   ·   {2} GB'; ar = '{0}   ·   {1}   ·   {2} جيجا' }
+$script:Str['diag.healthy'] = @{ en = 'Healthy'; ar = 'سليم' }
+$script:Str['diag.warning'] = @{ en = 'Warning'; ar = 'تحذير' }
+$script:Str['diag.unhealthy'] = @{ en = 'Unhealthy'; ar = 'تعبان' }
+$script:Str['diag.health'] = @{ en = 'Health'; ar = 'الحالة' }
+$script:Str['diag.temp'] = @{ en = 'Temperature'; ar = 'الحرارة' }
+$script:Str['diag.wear'] = @{ en = 'Wear'; ar = 'نسبة الاستهلاك' }
+$script:Str['diag.powerOn'] = @{ en = 'Power-on hours'; ar = 'ساعات التشغيل' }
+$script:Str['diag.readErr'] = @{ en = 'Read errors'; ar = 'أخطاء قراءة' }
+$script:Str['diag.writeErr'] = @{ en = 'Write errors'; ar = 'أخطاء كتابة' }
+$script:Str['diag.verdict'] = @{ en = 'Verdict'; ar = 'الخلاصة' }
+$script:Str['diag.v.ok'] = @{ en = 'OK'; ar = 'سليم' }
+$script:Str['diag.v.watch'] = @{ en = 'Watch'; ar = 'خد بالك' }
+$script:Str['diag.v.act'] = @{ en = 'Needs attention'; ar = 'محتاج تدخل' }
+$script:Str['diag.v.okWhy'] = @{ en = 'Nothing here looks wrong.'; ar = 'مفيش حاجة باينة غلط.' }
+$script:Str['diag.v.watchWhy'] = @{ en = 'The counters show wear or errors. Back up your files and plan a replacement.'; ar = 'العدادات بتقول فيه استهلاك أو أخطاء. خد نسخة من ملفاتك وفكّر في تغيير القرص.' }
+$script:Str['diag.v.actWhy'] = @{ en = 'Windows itself reports this disk as unhealthy. Back up your files now.'; ar = 'ويندوز نفسه بيقول إن القرص ده تعبان. خد نسخة من ملفاتك دلوقتي.' }
+$script:Str['diag.na'] = @{ en = 'not reported by Windows on this PC'; ar = 'ويندوز مابيبلغش عنها على الكمبيوتر ده' }
+$script:Str['diag.noBattery'] = @{ en = 'This PC has no battery, or Windows does not report one.'; ar = 'الكمبيوتر ده مفيش فيه بطارية، أو ويندوز مابيبلغش عنها.' }
+$script:Str['diag.design'] = @{ en = 'Design capacity'; ar = 'السعة الأصلية' }
+$script:Str['diag.full'] = @{ en = 'Full charge capacity'; ar = 'السعة بالشحنة الكاملة' }
+$script:Str['diag.battHealth'] = @{ en = 'Battery health'; ar = 'صحة البطارية' }
+$script:Str['diag.cycles'] = @{ en = 'Charge cycles'; ar = 'عدد دورات الشحن' }
+$script:Str['diag.charge'] = @{ en = 'Charge now'; ar = 'الشحن دلوقتي' }
+$script:Str['diag.mWh'] = @{ en = '{0} mWh'; ar = '{0} مللي واط/ساعة' }
+$script:Str['diag.pct'] = @{ en = '{0}%'; ar = '{0}%' }
+$script:Str['diag.battGood'] = @{ en = 'The battery still holds most of its original capacity.'; ar = 'البطارية لسه شايلة معظم سعتها الأصلية.' }
+$script:Str['diag.battWatch'] = @{ en = 'The battery has lost a noticeable part of its capacity.'; ar = 'البطارية فقدت جزء ملحوظ من سعتها.' }
+$script:Str['diag.battBad'] = @{ en = 'The battery holds less than 60% of its original capacity. A replacement is worth it.'; ar = 'البطارية شايلة أقل من 60% من سعتها الأصلية. تستاهل تتغير.' }
+$script:Str['diag.memTotal'] = @{ en = 'Total memory: {0} GB, {1} module(s) in {2} slot(s)'; ar = 'إجمالي الرام: {0} جيجا، {1} شريحة في {2} سلوت' }
+$script:Str['diag.memModule'] = @{ en = '{0}: {1} GB, {2} MHz, {3} {4}'; ar = '{0}: {1} جيجا، {2} ميجاهرتز، {3} {4}' }
+$script:Str['diag.memNote'] = @{ en = 'Reading the modules is not a memory test. If Windows reports crashes, a memory test needs a restart: press Start, type Windows Memory Diagnostic, and let it run.'; ar = 'قراءة الشرائح مش اختبار للرام. لو ويندوز بيقول فيه كراشات، اختبار الرام محتاج ريستارت: دوس Start واكتب Windows Memory Diagnostic وسيبه يشتغل.' }
+$script:Str['diag.errNone'] = @{ en = 'No critical or error events in the System log in the last 7 days.'; ar = 'مفيش أخطاء في لوج النظام في آخر 7 أيام.' }
+$script:Str['diag.errCount'] = @{ en = '{0} critical and {1} error event(s) in the last 7 days.'; ar = '{0} خطأ جسيم و{1} خطأ عادي في آخر 7 أيام.' }
+$script:Str['diag.errGroup'] = @{ en = '{0}  (ID {1})  x{2}  last {3}'; ar = '{0}  (كود {1})  عدد {2}  آخر مرة {3}' }
+$script:Str['diag.errNote41'] = @{ en = 'The PC shut down without warning: power loss or a hard reset.'; ar = 'الكمبيوتر قفل من غير سابق إنذار: قطع كهرباء أو ريستارت بالإيد.' }
+$script:Str['diag.errNote6008'] = @{ en = 'Windows found that the previous shutdown was unexpected.'; ar = 'ويندوز لقى إن القفل اللي قبله كان غير متوقع.' }
+$script:Str['diag.errNote7'] = @{ en = 'A disk has a bad block.'; ar = 'فيه بلوك تالف على قرص.' }
+$script:Str['diag.errNote11'] = @{ en = 'A disk reported a controller error.'; ar = 'قرص بلّغ عن خطأ في الكونترولر.' }
+$script:Str['diag.errNote51'] = @{ en = 'A write to the disk failed.'; ar = 'عملية كتابة على القرص فشلت.' }
+$script:Str['diag.errNote153'] = @{ en = 'A disk request timed out and was retried.'; ar = 'طلب على القرص خد وقت زيادة واتعاد.' }
+$script:Str['diag.errNote17'] = @{ en = 'A corrected hardware error was recorded.'; ar = 'خطأ عتاد اتصلّح واتسجل.' }
+$script:Str['diag.errNote18'] = @{ en = 'A corrected hardware error happened.'; ar = 'حصل خطأ عتاد واتصلّح.' }
+$script:Str['diag.errNote19'] = @{ en = 'An uncorrected hardware error happened.'; ar = 'حصل خطأ عتاد ماتصلحش.' }
+$script:Str['diag.errNote1001'] = @{ en = 'Windows recorded a crash (bugcheck).'; ar = 'ويندوز سجل كراش.' }
+$script:Str['diag.needAdmin'] = @{ en = 'Windows did not report the disk counters for this PC. Running Driver Tool as administrator usually lets Windows report them.'; ar = 'ويندوز مابلّغش عن عدادات الأقراص على الكمبيوتر ده. لو شغّلت الأداة كمسؤول (Run as administrator) ويندوز عادةً بيبلّغ عنها.' }
+$script:Str['diag.notAvailable'] = @{ en = 'The check could not run.'; ar = 'الفحص ماعرفش يشتغل.' }
+$script:Str['diag.failed'] = @{ en = 'The health check did not finish.'; ar = 'فحص الصحة ماكملش.' }
+$script:Str['rep.healthTitle'] = @{ en = 'Health check'; ar = 'فحص الصحة' }
+$script:Str['rep.batteryName'] = @{ en = 'Battery'; ar = 'البطارية' }
+$script:Str['rep.colDisk'] = @{ en = 'Disk'; ar = 'القرص' }
+$script:Str['rep.colTemp'] = @{ en = 'Temp (C)'; ar = 'الحرارة (C)' }
+$script:Str['rep.colWear'] = @{ en = 'Wear %'; ar = 'الاستهلاك %' }
+$script:Str['rep.colErrors'] = @{ en = 'Errors'; ar = 'الأخطاء' }
+$script:Str['rep.colVerdict'] = @{ en = 'Verdict'; ar = 'الخلاصة' }
+$script:Str['rep.healthNote'] = @{ en = 'These numbers come from Windows itself. They are a warning system, not a guarantee: a disk can fail while its counters still look fine, so keep backups.'; ar = 'الأرقام دي جاية من ويندوز نفسه. هي نظام تحذير مش ضمان: ممكن قرص يبوظ وعداداته لسه شايلة كويس، فخلي عندك نسخ احتياطية.' }
+
+# ---- problem / plan / policy strings ----
+$script:Str['fam.missing-driver'] = @{ en = 'Windows has no working driver bound to this device.'; ar = 'ويندوز مفيش عنده درايفر شغال مربوط بالجهاز ده.' }
+$script:Str['fam.failed-start'] = @{ en = 'A driver is there but the device did not start with it.'; ar = 'فيه درايفر موجود بس الجهاز مابدأش بيه.' }
+$script:Str['fam.disabled'] = @{ en = 'The device is turned off in Windows, so nothing is wrong with the driver itself.'; ar = 'الجهاز متقفل في ويندوز، فالدرايفر نفسه فيه مشكلة.' }
+$script:Str['fam.blocked'] = @{ en = 'Windows is refusing the driver: signature or a block list, not a missing file.'; ar = 'ويندوز رافض الدرايفر: توقيع أو block list، مش ملف ناقص.' }
+$script:Str['fam.reboot'] = @{ en = 'Windows needs a restart before this device can work.'; ar = 'ويندوز محتاج ريستارت قبل ما الجهاز ده يشتغل.' }
+$script:Str['fam.resource'] = @{ en = 'The device cannot get the resources it needs (IRQ, memory, I/O).'; ar = 'الجهاز مش قادر ياخد الموارد اللي محتاجها (IRQ أو ذاكرة أو I/O).' }
+$script:Str['fam.hardware'] = @{ en = 'Windows cannot see the hardware itself.'; ar = 'ويندوز مش شايف العتاد نفسه.' }
+$script:Str['fam.none'] = @{ en = 'No problem recorded for this device.'; ar = 'مفيش مشكلة متسجلة للجهاز ده.' }
+$script:Str['fam.unknown'] = @{ en = 'Windows reports a problem but the code does not say what kind.'; ar = 'ويندوز بيقول فيه مشكلة بس الكود مش بيقول نوعها.' }
+$script:Str['act.missing-driver'] = @{ en = 'install a driver (Windows Update, or one already on this PC), then restart the device'; ar = 'تثبيت درايفر (من Windows Update أو واحد موجود على الكمبيوتر)، وبعدها ريستارت للجهاز' }
+$script:Str['act.failed-start'] = @{ en = 'restart the device, then a different driver if that does not help'; ar = 'ريستارت للجهاز، ولو مافيش فايدة يبقى درايفر تاني' }
+$script:Str['act.disabled'] = @{ en = 'turn the device back on'; ar = 'تشغيل الجهاز تاني' }
+$script:Str['act.reboot'] = @{ en = 'a restart of the PC finishes it'; ar = 'ريستارت للكمبيوتر بيخلص الموضوع' }
+$script:Str['act.hardware'] = @{ en = 'look for the hardware again'; ar = 'ندور على العتاد تاني' }
+$script:Str['act.resource'] = @{ en = 'explain it: BIOS, firmware or a conflict, not a driver install'; ar = 'شرح بس: BIOS أو firmware أو تعارض، مش تثبيت درايفر' }
+$script:Str['act.blocked'] = @{ en = 'explain it: signature or block list, not a missing file'; ar = 'شرح بس: توقيع أو block list، مش ملف ناقص' }
+$script:Str['act.other'] = @{ en = 'restart the device once, then the official page'; ar = 'ريستارت للجهاز مرة، وبعدها الصفحة الرسمية' }
+$script:Str['plan.enable.label'] = @{ en = 'Turn this device back on'; ar = 'شغّل الجهاز ده تاني' }
+$script:Str['plan.enable.why'] = @{ en = 'It is switched off in Windows, so turning it on is the whole fix.'; ar = 'متقفل في ويندوز، فتشتغيله هو الحل كله.' }
+$script:Str['plan.restart.label'] = @{ en = 'Restart the device'; ar = 'ريستارت للجهاز' }
+$script:Str['plan.restart.why'] = @{ en = 'This reloads the driver without touching anything else.'; ar = 'ده بيعيد تحميل الدرايفر من غير ما يلمس حاجة تانية.' }
+$script:Str['plan.restart.why2'] = @{ en = 'If it still reports a problem after being turned on, restarting it reloads the driver.'; ar = 'لو لسه بيقول فيه مشكلة بعد التشغيل، الريستارت بيعيد تحميل الدرايفر.' }
+$script:Str['plan.restart.why3'] = @{ en = 'A restart makes Windows pick the driver up again.'; ar = 'الريستارت بيخلي ويندوز يمسك الدرايفر تاني.' }
+$script:Str['plan.restart.why4'] = @{ en = 'For a code the tool cannot place, restarting the device is the safest thing to try once.'; ar = 'لما الأداة ماتعرفش تصنّف الكود، ريستارت الجهاز هو أأمن حاجة تتجرب مرة.' }
+$script:Str['plan.wu.label'] = @{ en = 'Install the Windows Update driver {0}'; ar = 'ثبّت درايفر Windows Update {0}' }
+$script:Str['plan.wu.why'] = @{ en = 'Windows Update offers a driver for this exact hardware.'; ar = 'Windows Update عنده درايفر للعتاد ده بالظبط.' }
+$script:Str['plan.store.label'] = @{ en = 'Use the driver already on this PC ({0})'; ar = 'استخدم الدرايفر الموجود على الكمبيوتر ({0})' }
+$script:Str['plan.store.label2'] = @{ en = 'Switch to the driver already on this PC ({0})'; ar = 'غيّر للدرايفر الموجود على الكمبيوتر ({0})' }
+$script:Str['plan.store.why'] = @{ en = 'A newer matching driver is already in the Windows driver store, so nothing has to be downloaded.'; ar = 'فيه درايفر أحدث مطابق موجود في driver store بتاع ويندوز، فمفيش حاجة محتاجة تتنزّل.' }
+$script:Str['plan.store.why2'] = @{ en = 'A newer matching driver is already in the Windows driver store.'; ar = 'فيه درايفر أحدث مطابق موجود في driver store بتاع ويندوز.' }
+$script:Str['plan.reboot.label'] = @{ en = 'Restart the PC'; ar = 'ريستارت للكمبيوتر' }
+$script:Str['plan.reboot.why'] = @{ en = 'Windows has already queued the change; only a restart finishes it.'; ar = 'ويندوز حجز التغيير خلاص؛ الريستارت بس اللي بيكمله.' }
+$script:Str['plan.scan.label'] = @{ en = 'Look for the hardware again'; ar = 'دوّر على العتاد تاني' }
+$script:Str['plan.scan.why'] = @{ en = 'Windows may just have lost sight of the device.'; ar = 'ممكن ويندوز يكون فقد الجهاز بس.' }
+$script:Str['plan.explain.label'] = @{ en = 'Read the explanation'; ar = 'اقرا الشرح' }
+$script:Str['plan.explain.why'] = @{ en = 'This one is not a driver install: it needs a BIOS, firmware or signature decision, so the tool explains it instead of guessing.'; ar = 'ده مش تثبيت درايفر: محتاج قرار BIOS أو firmware أو توقيع، فالأداة بتشرح بدل ما تخمّن.' }
+$script:Str['rep.unknown'] = @{ en = 'unknown'; ar = 'مش معروف' }
+$script:Str['ven.vendorOf'] = @{ en = 'Vendor ({0})'; ar = 'الشركة ({0})' }
+$script:Str['ven.vendorPage'] = @{ en = '{0} official driver page'; ar = 'صفحة الدرايفر الرسمية بتاعة {0}' }
+$script:Str['ven.bios'] = @{ en = 'BIOS / firmware: {0}'; ar = 'BIOS / firmware: {0}' }
+$script:Str['ven.biosSupport'] = @{ en = '{0} support: BIOS and drivers'; ar = 'دعم {0}: BIOS والدرايفرات' }
+$script:Str['ven.whole'] = @{ en = 'Whole machine: {0}'; ar = 'الجهاز كله: {0}' }
+$script:Str['ven.wholeSupport'] = @{ en = '{0} support page for this model'; ar = 'صفحة دعم {0} للموديل ده' }
+$script:Str['ven.serialTag'] = @{ en = '{0}  (service tag {1})'; ar = '{0}  (سيريال {1})' }
+$script:Str['ven.anyDevice'] = @{ en = 'Any device in the table below'; ar = 'أي جهاز في الجدول اللي تحت' }
+$script:Str['ven.catalog'] = @{ en = 'Search the Microsoft Update Catalog'; ar = 'دوّر في Microsoft Update Catalog' }
+$script:Str['pol.excl.notset'] = @{ en = 'No group policy is blocking driver updates from Windows Update.'; ar = 'مفيش group policy بتمنع تحديثات الدرايفرات من Windows Update.' }
+$script:Str['pol.excl.block'] = @{ en = 'Group policy BLOCKS driver updates from Windows Update. Windows Update will not offer drivers until this is cleared.'; ar = 'فيه group policy بتمنع تحديثات الدرايفرات من Windows Update. مش هيعرض درايفرات لحد ما تتشال.' }
+$script:Str['pol.excl.ok'] = @{ en = 'Policy present but not blocking driver updates.'; ar = 'السياسة موجودة بس مش بتمنع تحديثات الدرايفرات.' }
+$script:Str['pol.order.notset'] = @{ en = 'Default: Windows may install drivers from Windows Update.'; ar = 'الافتراضي: ويندوز ممكن يثبّت درايفرات من Windows Update.' }
+$script:Str['pol.order.0'] = @{ en = '0 = never install driver software from Windows Update.'; ar = '0 = مابيثبّتش درايفرات من Windows Update أبداً.' }
+$script:Str['pol.order.1'] = @{ en = '1 = always install the best driver from Windows Update.'; ar = '1 = بيثبّت أحسن درايفر من Windows Update دايماً.' }
+$script:Str['pol.order.2'] = @{ en = '2 = install from Windows Update only if the driver is not found on the PC.'; ar = '2 = يثبّت من Windows Update بس لو الدرايفر مش موجود على الكمبيوتر.' }
+$script:Str['pol.order.4'] = @{ en = '4 = device installation settings set to No: Windows Update will not offer drivers.'; ar = '4 = إعدادات تثبيت الأجهزة على "لأ": Windows Update مش هيعرض درايفرات.' }
+$script:Str['pol.order.other'] = @{ en = 'value {0}'; ar = 'القيمة {0}' }
+$script:Str['pol.svc'] = @{ en = 'Windows Update service state at the time of the run.'; ar = 'حالة خدمة Windows Update وقت الجولة.' }
+$script:Str['pol.svcUnknown'] = @{ en = 'Could not read the service state.'; ar = 'مقدرتش أقرا حالة الخدمة.' }
+$script:Str['pol.notSet'] = @{ en = '(not set)'; ar = '(مش متظبط)' }
+
+# ---- report strings ----
+$script:Str['rep.title'] = @{ en = 'Driver Tool report'; ar = 'تقرير أداة الدرايفر' }
+$script:Str['mode.scan'] = @{ en = 'Scan'; ar = 'فحص' }
+$script:Str['mode.install'] = @{ en = 'Install'; ar = 'تثبيت' }
+$script:Str['mode.backup'] = @{ en = 'Backup'; ar = 'نسخة احتياطية' }
+$script:Str['mode.health'] = @{ en = 'Health check'; ar = 'فحص الصحة' }
+$script:Str['rep.runMode'] = @{ en = 'run mode'; ar = 'نوع التشغيل' }
+$script:Str['rep.summaryTitle'] = @{ en = 'In short'; ar = 'الخلاصة' }
+$script:Str['rep.summaryBody'] = @{ en = 'This report lists every device on this PC with its current driver: version, date, provider and status. It also asks Windows Update itself for any newer driver for the device, and if you pick one it installs it after you confirm, then shows what actually changed.<br>What it does not cover: BIOS and firmware come from the maker of the PC, and the real graphics and chipset drivers come from NVIDIA, AMD or Intel, not from Windows Update. The official links are at the end of this report.<br>This tool does not fetch a file from any other site, does not install anything without your choice, and does not restart the PC on its own.<br>Before any install, the tool copies the drivers that are on this PC now to a folder called <code>Driver Backups</code> on the Desktop, and if that copy fails it installs nothing.<br>Every device in the table has the name of the company that makes it next to it, the link to its official page where that company publishes the driver itself, and the exact model and serial are at the top.'; ar = 'التقرير ده بيسرد كل جهاز على الكمبيوتر مع الدرايفر الحالي: الإصدار والتاريخ والشركة والحالة. وبيسأل Windows Update نفسه عن أي درايفر أحدث متاح للجهاز، ولو اخترت حاجة بيثبّتها بعد تأكيد، وبعدها بيوريك إيه اللي اتغيّر فعلاً.<br>اللي مش بيغطيه: BIOS وfirmware بتتعمل من صفحة الشركة المصنّعة، ودرايفرات كارت الشاشة والـchipset الحقيقية بتيجي من NVIDIA أو AMD أو Intel مش من Windows Update. اللينكات الرسمية في آخر التقرير.<br>الأداة دي مش بتجيب أي ملف من أي موقع تاني، ومش بتثبّت أي حاجة من غير اختيارك، ومش بتعمل ريستارت لوحدها.<br>قبل أي تثبيت، الأداة بتنسخ درايفرات الويندوز الحالية في فولدر <code>Driver Backups</code> على الديسكتوب، ولو النسخ ده فشل مش بتثبّت حاجة خالص.<br>كل جهاز في الجدول مكتوب جنبه اسم الشركة اللي بتعمله، ولينك صفحتها الرسمية لو هي بتنزل الدرايفر بنفسها، والموديل بالظبط والسيريال فوق.' }
+$script:Str['rep.didTitle'] = @{ en = 'What this run did'; ar = 'اللي الجولة دي عملته' }
+$script:Str['rep.didInstall'] = @{ en = 'Install run: {0} update(s) attempted, {1} reported success. See "Install results" below.<br>'; ar = 'جولة تثبيت: اتجرب {0} تحديث، و{1} قالوا نجحوا. شوف "نتائج التثبيت" تحت.<br>' }
+$script:Str['rep.didBackupOk'] = @{ en = 'Before anything was installed, the drivers that were on the PC were copied to a backup folder (details below).<br>'; ar = 'قبل أي تثبيت، درايفرات الكمبيوتر اتنسخت في فولدر نسخة احتياطية (التفاصيل تحت).<br>' }
+$script:Str['rep.didBackupBad'] = @{ en = 'The backup did not work, so nothing was installed.<br>'; ar = 'النسخة الاحتياطية ماعملتش، فمفيش أي حاجة اتثبتت.<br>' }
+$script:Str['rep.didReadOnly'] = @{ en = 'Read-only run. Nothing was installed and nothing on this PC was changed.<br>'; ar = 'جولة قراءة بس. مفيش أي حاجة اتثبتت ومفيش أي حاجة على الكمبيوتر اتغيرت.<br>' }
+$script:Str['rep.didCounts'] = @{ en = '{0} devices listed, {1} with a problem, {2} driver update(s) offered by Windows Update.'; ar = '{0} جهاز في القايمة، {1} فيهم مشكلة، و{2} تحديث درايفر عرضهم Windows Update.' }
+$script:Str['rep.backupTitle'] = @{ en = 'Backup of the current drivers'; ar = 'نسخة احتياطية للدرايفرات الحالية' }
+$script:Str['rep.item'] = @{ en = 'Item'; ar = 'البند' }
+$script:Str['rep.value'] = @{ en = 'Value'; ar = 'القيمة' }
+$script:Str['rep.folder'] = @{ en = 'Folder'; ar = 'الفولدر' }
+$script:Str['rep.packages'] = @{ en = 'Driver packages copied'; ar = 'عدد حزم الدرايفرات المنسوخة' }
+$script:Str['rep.size'] = @{ en = 'Size on disk'; ar = 'الحجم على الديسك' }
+$script:Str['rep.method'] = @{ en = 'Copied with'; ar = 'اتنسخت بـ' }
+$script:Str['rep.restorePoint'] = @{ en = 'Restore point'; ar = 'نقطة الاستعادة' }
+$script:Str['rep.result'] = @{ en = 'Result'; ar = 'النتيجة' }
+$script:Str['rep.backupOk'] = @{ en = 'backup complete'; ar = 'النسخة الاحتياطية كاملة' }
+$script:Str['rep.backupBad'] = @{ en = 'backup failed - nothing was installed'; ar = 'النسخة الاحتياطية فشلت - مفيش أي حاجة اتثبتت' }
+$script:Str['rep.restoreTitle'] = @{ en = 'If a device stops working after a driver update'; ar = 'لو جهاز بطل يشتغل بعد تحديث درايفر' }
+$script:Str['rep.restore1'] = @{ en = 'Device Manager &rarr; right-click the device &rarr; Properties &rarr; Driver &rarr; <b>Roll back driver</b>. This works while Windows still keeps the previous driver, which is usually right after the update.'; ar = 'Device Manager &rarr; رايت كليك على الجهاز &rarr; Properties &rarr; Driver &rarr; <b>Roll back driver</b>. ده بيشتغل طول ما ويندوز لسه محتفظ بالدرايفر القديم، وده غالباً بعد التحديث على طول.' }
+$script:Str['rep.restore2'] = @{ en = 'If that button is greyed out: Device Manager &rarr; right-click the device &rarr; Update driver &rarr; Browse my computer &rarr; pick the backup folder above (tick Include subfolders) &rarr; Next.'; ar = 'لو الزرار ده مش متاح: Device Manager &rarr; رايت كليك على الجهاز &rarr; Update driver &rarr; Browse my computer &rarr; اختار فولدر النسخة الاحتياطية اللي فوق (علّم على Include subfolders) &rarr; Next.' }
+$script:Str['rep.restore3'] = @{ en = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; choose the point named "Driver Tool".'; ar = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; اختار النقطة اللي اسمها "Driver Tool".' }
+$script:Str['rep.restore4'] = @{ en = 'If the screen or the network stops working: hold Shift while clicking Restart to get into Safe Mode, then do step 1 or 2 there.'; ar = 'لو الشاشة أو الشبكة بطلت تشتغل: دوس Restart وانت ماسك Shift عشان تدخل Safe Mode، وبعدها اعمل خطوة 1 أو 2 هناك.' }
+$script:Str['rep.sysTitle'] = @{ en = 'This computer'; ar = 'الكمبيوتر ده' }
+$script:Str['rep.windows'] = @{ en = 'Windows'; ar = 'ويندوز' }
+$script:Str['rep.make'] = @{ en = 'Make and model'; ar = 'الماركة والموديل' }
+$script:Str['rep.modelWindows'] = @{ en = 'Model as Windows reports it'; ar = 'الموديل زي ما ويندوز بيقوله' }
+$script:Str['rep.serial'] = @{ en = 'Service tag / serial'; ar = 'السيريال' }
+$script:Str['rep.board'] = @{ en = 'Main board'; ar = 'البوردة' }
+$script:Str['rep.cpu'] = @{ en = 'Processor'; ar = 'المعالج' }
+$script:Str['rep.ram'] = @{ en = 'Memory'; ar = 'الرام' }
+$script:Str['rep.bios'] = @{ en = 'BIOS'; ar = 'BIOS' }
+$script:Str['rep.gpu'] = @{ en = 'Graphics'; ar = 'كارت الشاشة' }
+$script:Str['rep.gpuDriver'] = @{ en = 'Graphics driver'; ar = 'درايفر كارت الشاشة' }
+$script:Str['rep.updTitle'] = @{ en = 'Driver updates from Windows Update'; ar = 'تحديثات الدرايفرات من Windows Update' }
+$script:Str['rep.noUpdates'] = @{ en = 'Windows Update is not offering a newer driver for this PC right now.'; ar = 'Windows Update مش عارض درايفر أحدث للكمبيوتر ده دلوقتي.' }
+$script:Str['rep.lastSearchMsg'] = @{ en = 'Last search message: {0}'; ar = 'آخر رسالة من البحث: {0}' }
+$script:Str['rep.noUpdatesWhy'] = @{ en = 'That is normal. Windows Update only carries drivers that a vendor has published to it, and it never carries BIOS or firmware. For graphics, chipset and BIOS use the official vendor pages at the end of this report.'; ar = 'ده طبيعي. Windows Update بيشيل بس الدرايفرات اللي الشركة نشرتها عليه، وعمره ما بيشيل BIOS أو firmware. لكارت الشاشة والـchipset والـBIOS استخدم صفحات الشركات الرسمية في آخر التقرير.' }
+$script:Str['rep.colNo'] = @{ en = '#'; ar = '#' }
+$script:Str['rep.colUpdate'] = @{ en = 'Update'; ar = 'التحديث' }
+$script:Str['rep.colVersion'] = @{ en = 'Version'; ar = 'الإصدار' }
+$script:Str['rep.colSize'] = @{ en = 'Size'; ar = 'الحجم' }
+$script:Str['rep.colDeviceOnPc'] = @{ en = 'Device on this PC'; ar = 'الجهاز على الكمبيوتر' }
+$script:Str['rep.colDate'] = @{ en = 'Driver date'; ar = 'تاريخ الدرايفر' }
+$script:Str['rep.instTitle'] = @{ en = 'Install results'; ar = 'نتائج التثبيت' }
+$script:Str['rep.colDownload'] = @{ en = 'Download'; ar = 'التحميل' }
+$script:Str['rep.colInstall'] = @{ en = 'Install'; ar = 'التثبيت' }
+$script:Str['rep.colError'] = @{ en = 'Error code'; ar = 'كود الخطأ' }
+$script:Str['rep.colRestart'] = @{ en = 'Restart needed'; ar = 'محتاج ريستارت' }
+$script:Str['rep.colNote'] = @{ en = 'Note'; ar = 'ملاحظة' }
+$script:Str['rep.yes'] = @{ en = 'yes'; ar = 'أيوه' }
+$script:Str['rep.no'] = @{ en = 'no'; ar = 'لأ' }
+$script:Str['rep.chgTitle'] = @{ en = 'What changed on the devices'; ar = 'اللي اتغير على الأجهزة' }
+$script:Str['rep.colBefore'] = @{ en = 'Before'; ar = 'قبل' }
+$script:Str['rep.colAfter'] = @{ en = 'After'; ar = 'بعد' }
+$script:Str['rep.colStatusBefore'] = @{ en = 'Status before'; ar = 'الحالة قبل' }
+$script:Str['rep.colStatusAfter'] = @{ en = 'Status after'; ar = 'الحالة بعد' }
+$script:Str['rep.chgNote'] = @{ en = 'A driver version can stay the same until the PC restarts. If nothing changed here and an install reported success, restart and check again.'; ar = 'إصدار الدرايفر ممكن يفضل زي ما هو لحد ما الكمبيوتر يعمل ريستارت. لو مفيش حاجة اتغيرت هنا والتثبيت قال إنه نجح، اعمل ريستارت وشوف تاني.' }
+$script:Str['rep.probTitle'] = @{ en = 'Devices with a problem'; ar = 'أجهزة فيها مشكلة' }
+$script:Str['rep.colProblemCode'] = @{ en = 'Problem code'; ar = 'كود المشكلة' }
+$script:Str['rep.colKind'] = @{ en = 'Kind of problem'; ar = 'نوع المشكلة' }
+$script:Str['rep.colCanDo'] = @{ en = 'What the tool can do'; ar = 'الأداة تقدر تعمل إيه' }
+$script:Str['rep.probNote'] = @{ en = 'The tool classifies the code by its documented name and by the state of the device, so a code it has never seen still lands in the right kind. Right-click a device in the window to fix it, or press Fix all safe.'; ar = 'الأداة بتصنّف الكود باسمه الموثّق وبحالة الجهاز، فحتى الكود اللي عمرها ما شافته بيتحط في النوع الصح. رايت كليك على الجهاز في النافذة عشان تصلحه، أو دوس إصلاح الآمن.' }
+$script:Str['rep.fixTitle'] = @{ en = 'What the tool tried on problem devices'; ar = 'اللي الأداة جرّبته على الأجهزة اللي فيها مشكلة' }
+$script:Str['rep.colStep'] = @{ en = 'Step'; ar = 'الخطوة' }
+$script:Str['rep.fixNote'] = @{ en = 'Every step here was started by hand and nothing was deleted. A step that did not change anything is listed too, so the next person can see what was already tried.'; ar = 'كل خطوة هنا اتبدأت بإيدك ومفيش أي حاجة اتمسحت. والخطوة اللي ماغيرتش حاجة مكتوبة كمان، عشان اللي بعدك يشوف إيه اللي اتجرب.' }
+$script:Str['rep.allTitle'] = @{ en = 'All devices and current drivers'; ar = 'كل الأجهزة والدرايفرات الحالية' }
+$script:Str['rep.colInf'] = @{ en = 'INF'; ar = 'INF' }
+$script:Str['rep.colPage'] = @{ en = 'Official page'; ar = 'الصفحة الرسمية' }
+$script:Str['rep.allNote'] = @{ en = 'The last column opens that vendor''s own driver page where the vendor publishes one. Where it says "maker", the driver comes from the PC maker for this exact model, not from the vendor.'; ar = 'العمود الأخير بيفتح صفحة الدرايفر بتاعة الشركة نفسها لو هي بتنشرها. ولما بيقول "maker"، يعني الدرايفر جاي من صانع الكمبيوتر للموديل ده بالظبط، مش من الشركة.' }
+$script:Str['rep.vendorTitle'] = @{ en = 'Where the real driver comes from'; ar = 'الدرايفر الحقيقي بييجي منين' }
+$script:Str['rep.vendorNote'] = @{ en = 'Windows Update is not the source for these. These are the official vendor pages only.'; ar = 'Windows Update مش المصدر للحاجات دي. دي صفحات الشركات الرسمية بس.' }
+$script:Str['rep.colHardware'] = @{ en = 'Hardware'; ar = 'العتاد' }
+$script:Str['rep.colCurrent'] = @{ en = 'Current driver'; ar = 'الدرايفر الحالي' }
+$script:Str['rep.colSource'] = @{ en = 'Source'; ar = 'المصدر' }
+$script:Str['rep.diagTitle'] = @{ en = 'Diagnostics'; ar = 'التشخيص' }
+$script:Str['rep.colMeaning'] = @{ en = 'Meaning'; ar = 'المعنى' }
+$script:Str['rep.diagWuSearch'] = @{ en = 'Windows Update search'; ar = 'بحث Windows Update' }
+$script:Str['rep.diagWuSearchWhy'] = @{ en = 'Query used for the driver search.'; ar = 'الاستعلام اللي استخدم في البحث عن الدرايفرات.' }
+$script:Str['rep.diagWuMsg'] = @{ en = 'Windows Update message'; ar = 'رسالة Windows Update' }
+$script:Str['rep.diagWuMsgWhy'] = @{ en = 'Last error reported by the search.'; ar = 'آخر خطأ قاله البحث.' }
+$script:Str['rep.diagWuItems'] = @{ en = 'Windows Update items seen'; ar = 'عناصر Windows Update اللي اتشافت' }
+$script:Str['rep.diagWuItemsWhy'] = @{ en = 'Everything the last search returned, before filtering to drivers.'; ar = 'كل اللي رجع من آخر بحث، قبل الفلترة على الدرايفرات.' }
+$script:Str['rep.diagVersion'] = @{ en = 'Tool version'; ar = 'نسخة الأداة' }
+$script:Str['rep.diagVersionWhy'] = @{ en = 'Version of the tool that wrote this report.'; ar = 'نسخة الأداة اللي كتبت التقرير ده.' }
+$script:Str['rep.diagLatest'] = @{ en = 'Latest release on GitHub'; ar = 'آخر نسخة على GitHub' }
+$script:Str['rep.diagLatestWhy'] = @{ en = 'Checked {0} (at most once a day).'; ar = 'اتأكد في {0} (مرة واحدة في اليوم كتير).' }
+$script:Str['rep.diagLog'] = @{ en = 'Log file'; ar = 'ملف اللوج' }
+$script:Str['rep.diagLogWhy'] = @{ en = 'Every run appends its steps, warnings and errors to this file.'; ar = 'كل جولة بتضيف خطواتها وتحذيراتها وأخطائها في الملف ده.' }
+$script:Str['rep.noLog'] = @{ en = '(no log file could be created)'; ar = '(ملف اللوج ماعرفش يتعمل)' }
+$script:Str['rep.warnTitle'] = @{ en = 'Warnings during this run'; ar = 'تحذيرات في الجولة دي' }
+$script:Str['rep.limitsTitle'] = @{ en = 'What this tool does not do'; ar = 'اللي الأداة دي مابتعملهوش' }
+$script:Str['rep.limit1'] = @{ en = 'It does not download drivers from anywhere except Windows Update.'; ar = 'مش بتنزّل درايفرات من أي مكان غير Windows Update.' }
+$script:Str['rep.limit2'] = @{ en = 'It does not update BIOS or firmware. That is done from the maker page linked above.'; ar = 'مش بتحدّث BIOS أو firmware. ده بيتعمل من صفحة الصانع اللي فوق.' }
+$script:Str['rep.limit3'] = @{ en = 'It does not install vendor graphics or chipset packages. Those are the vendor links above.'; ar = 'مش بتثبّت حزم كارت الشاشة أو الـchipset من الشركة. دي اللينكات اللي فوق.' }
+$script:Str['rep.limit4'] = @{ en = 'It does not restart the PC. It tells you when a restart is needed.'; ar = 'مش بتعمل ريستارت للكمبيوتر. بتقولك بس لما يكون محتاج ريستارت.' }
+$script:Str['rep.limit5'] = @{ en = 'It does not put an old driver back for you. It copies the current drivers out first and the steps above say how to use that copy.'; ar = 'مش بترجّع درايفر قديم لوحدها. بتنسخ الدرايفرات الحالية الأول والخطوات اللي فوق بتقول إزاي تستخدم النسخة دي.' }
+$script:Str['rep.limit6'] = @{ en = 'It cannot offer a driver that no vendor has published to Windows Update for this device.'; ar = 'مش بتقدر تعرض درايفر مفيش شركة نشرته على Windows Update للجهاز ده.' }
+$script:Str['rep.limit7'] = @{ en = 'It needs an internet connection to search Windows Update.'; ar = 'محتاجة نت عشان تسأل Windows Update.' }
+$script:Str['rep.logTitle'] = @{ en = 'Run log'; ar = 'لوج الجولة' }
+$script:Str['rep.footer'] = @{ en = 'Driver Tool {0} &middot; report written {1}'; ar = 'أداة الدرايفر {0} &middot; التقرير اتكتب {1}' }
+
+$script:Str['bulk.none']       = @{ en = 'No device here can be helped with a safe automatic step.'; ar = 'مفيش جهاز هنا ينفع نساعده بخطوة أوتوماتيك آمنة.' }
+$script:Str['bulk.noneSkipped']= @{ en = '{0} problem device(s) are display, network, storage or input devices, so they are left for you to look at one by one.'; ar = '{0} جهاز فيهم مشكلة من نوع شاشة أو شبكة أو تخزين أو إدخال، فسايبينهملك تشوفهم واحد واحد.' }
+$script:Str['bulk.ask']        = @{ en = 'One safe step for each of these {0} devices:'; ar = 'خطوة آمنة واحدة لكل واحد من {0} جهاز:' }
+$script:Str['bulk.skipped']    = @{ en = '{0} problem device(s) skipped: display, network, storage and input devices are never touched in bulk.'; ar = '{0} جهاز فيهم مشكلة اتخطى: أجهزة الشاشة والشبكة والتخزين والإدخال مابنلمسهاش في الإصلاح الجماعي.' }
+$script:Str['bulk.safety']     = @{ en = 'No driver is deleted, no registry is changed, and the PC is not restarted.'; ar = 'مفيش درايفر بيتمسح، ومفيش ريجستري بيتعدل، والكمبيوتر مابيعملش ريستارت.' }
+$script:Str['bulk.summary']    = @{ en = 'Ran {0} step(s).'; ar = 'اتشغلت {0} خطوة.' }
+$script:Str['bulk.allOk']      = @{ en = ' All reported success.'; ar = ' كلهم قالوا نجحوا.' }
+$script:Str['bulk.someBad']    = @{ en = ' Some reported a problem: {0}'; ar = ' فيهم اللي قال فيه مشكلة: {0}' }
+$script:Str['bulk.still']      = @{ en = ' Devices still showing a problem: {0}.'; ar = ' أجهزة لسه فيها مشكلة: {0}.' }
+$script:Str['page.vendor']     = @{ en = 'Vendor: {0}'; ar = 'الشركة: {0}' }
+$script:Str['page.makerOnly']  = @{ en = 'This vendor does not publish this driver itself, so it comes from the maker of the PC, for this exact model.'; ar = 'الشركة دي مش بتنزل الدرايفر ده بنفسها، فبييجي من صانع الكمبيوتر نفسه ومخصوص للموديل ده بالظبط.' }
+$script:Str['page.model']      = @{ en = 'Model: {0}'; ar = 'الموديل: {0}' }
+$script:Str['page.serial']     = @{ en = 'Service tag / serial: {0}'; ar = 'السيريال: {0}' }
+$script:Str['page.openOem']    = @{ en = 'Open the {0} support page?'; ar = 'أفتح صفحة الدعم بتاعة {0}؟' }
+
+$script:Str['lbl.show']             = @{ en = 'Show:'; ar = 'وريّني:' }
+$script:Str['menu.fix']             = @{ en = 'Fix this device...'; ar = 'إصلاح الجهاز ده...' }
+$script:Str['menu.page']            = @{ en = 'Open the official driver page'; ar = 'افتح صفحة الدرايفر الرسمية' }
+$script:Str['menu.copy']            = @{ en = 'Copy device name and hardware id'; ar = 'انسخ اسم الجهاز والـhardware id' }
+$script:Str['status.scanNotStart']  = @{ en = 'The scan could not start.'; ar = 'الفحص مابدأش.' }
+$script:Str['status.installNoPerm'] = @{ en = 'The install did not start. If Windows asked for permission and it was refused, nothing was installed.'; ar = 'التثبيت مابدأش. لو ويندوز طلب صلاحية واترفضت، مفيش أي حاجة اتثبتت.' }
+$script:Str['status.logFile']       = @{ en = 'Log file: {0}'; ar = 'ملف اللوج: {0}' }
+$script:Str['status.copied']        = @{ en = 'Copied the device details to the clipboard.'; ar = 'بيانات الجهاز اتنسخت.' }
+$script:Str['status.logMissing']    = @{ en = 'The log file could not be created on this PC. Nothing was written.'; ar = 'ملف اللوج ماعرفش يتعمل على الكمبيوتر. مفيش حاجة اتكتبت.' }
+$script:Str['status.logHere']       = @{ en = 'The log is here:'; ar = 'اللوج هنا:' }
+$script:Str['status.noFinish']      = @{ en = 'The backup did not finish.'; ar = 'النسخة الاحتياطية ماكملتش.' }
+$script:Str['status.noReason']      = @{ en = 'No reason was reported.'; ar = 'مفيش سبب اتقال.' }
+$script:Str['status.prepareFail']   = @{ en = 'Could not prepare the install.'; ar = 'مقدرتش أجهّز التثبيت.' }
+$script:Str['dlg.message']          = @{ en = 'Message: {0}'; ar = 'الرسالة: {0}' }
+$script:Str['dlg.fixAll.title']     = @{ en = 'Fix all'; ar = 'إصلاح الكل' }
+$script:Str['dlg.fixAllSafe.title'] = @{ en = 'Fix all safe problems'; ar = 'إصلاح كل المشاكل الآمنة' }
+$script:Str['dlg.driverPage.title'] = @{ en = 'Driver page'; ar = 'صفحة الدرايفر' }
+$script:Str['dlg.risky.title']      = @{ en = 'Risky device'; ar = 'جهاز حسّاس' }
+$script:Str['dlg.pickDevice']       = @{ en = 'Pick a device in the list first.'; ar = 'اختار جهاز من القايمة الأول.' }
+$script:Str['dlg.stillWorking']     = @{ en = 'Still working. Wait for it to finish, then close.'; ar = 'لسه شغال. استنى يخلص وبعدها اقفل.' }
+$script:Str['dlg.savedOk']          = @{ en = 'Saved.'; ar = 'اتحفظ.' }
+$script:Str['dlg.saveFailed']       = @{ en = 'The setting could not be saved. Check that the program folder can be written to.'; ar = 'الإعداد ماتحفظش. اتأكد إن فيه صلاحية كتابة في فولدر البرنامج.' }
+
+# fix panel keys
+$script:Str['fix.title']            = @{ en = 'Fix a device'; ar = 'إصلاح جهاز' }
+$script:Str['fix.statusWord']       = @{ en = 'status'; ar = 'الحالة' }
+$script:Str['fix.skip']             = @{ en = 'Skip this step'; ar = 'تخطى الخطوة دي' }
+$script:Str['fix.page']             = @{ en = 'Official page'; ar = 'الصفحة الرسمية' }
+$script:Str['fix.noSafeStep']       = @{ en = 'No safe step left for this device'; ar = 'مفيش خطوة آمنة فاضلة للجهاز ده' }
+$script:Str['fix.noSafeWhy']        = @{ en = 'The tool has done what it can without deleting a driver or editing the registry. Use the official page for a driver from the maker.'; ar = 'الأداة عملت اللي تقدر عليه من غير ما تمسح درايفر أو تعدل الريجستري. استخدم الصفحة الرسمية عشان تجيب الدرايفر من الشركة.' }
+$script:Str['fix.nothingMore']      = @{ en = 'Nothing more to try'; ar = 'مفيش حاجة تانية تتجرب' }
+$script:Str['fix.stepOf']           = @{ en = 'Step {0} of {1}: {2}'; ar = 'خطوة {0} من {1}: {2}' }
+$script:Str['fix.nothingToRun']     = @{ en = 'Nothing to run for this one'; ar = 'مفيش حاجة تتشغل للخطوة دي' }
+$script:Str['fix.nothingRun']       = @{ en = 'Nothing to run for this one.'; ar = 'مفيش حاجة تتشغل للخطوة دي.' }
+$script:Str['fix.ticked']           = @{ en = 'Ticked in the main window. Close this panel and press Install selected there: it takes the backup first, then installs this driver.'; ar = 'اتعلم عليها في النافذة الأساسية. اقفل اللوحة دي ودوس ثبّت المختار هناك: هياخد نسخة احتياطية الأول وبعدها يثبّت الدرايفر ده.' }
+$script:Str['fix.goneFromList']     = @{ en = 'That update is not in the list any more.'; ar = 'التحديث ده مش في القايمة خلاص.' }
+$script:Str['fix.riskyAsk']         = @{ en = 'This is a {0} device.' + "`r`n`r`n" + '{1}' + "`r`n`r`n" + 'If it goes wrong the screen, the network or the disk may misbehave until the next restart. Continue?'; ar = 'ده جهاز من نوع {0}.' + "`r`n`r`n" + '{1}' + "`r`n`r`n" + 'لو حصلت مشكلة، الشاشة أو الشبكة أو الهارد ممكن يبوظوا لحد الريستارت الجاي. أكمل؟' }
+$script:Str['fix.working']          = @{ en = 'Working...'; ar = 'بيشتغل...' }
+$script:Str['fix.fixed']            = @{ en = 'Fixed'; ar = 'اتصلح' }
+$script:Str['fix.fixedWhy']         = @{ en = 'Windows no longer reports a problem for this device.'; ar = 'ويندوز مابقاش بيقول إن فيه مشكلة في الجهاز ده.' }
+$script:Str['fix.doneArrow']        = @{ en = 'Done. {0} -> {1}.'; ar = 'خلص. {0} -> {1}.' }
+$script:Str['fix.stepRan']          = @{ en = 'The step ran'; ar = 'الخطوة اشتغلت' }
+$script:Str['fix.stepFailed']       = @{ en = 'The step did not finish: {0}'; ar = 'الخطوة ماكملتش: {0}' }
+$script:Str['fix.nowIs']            = @{ en = '{0}. Now: {1}.'; ar = '{0}. دلوقتي: {1}.' }
+$script:Str['fix.noSafeLeft']       = @{ en = ' No safe step left; use the official page.'; ar = ' مفيش خطوة آمنة فاضلة؛ استخدم الصفحة الرسمية.' }
+$script:Str['fix.noCode']           = @{ en = 'no problem code'; ar = 'مفيش كود مشكلة' }
+$script:Str['fix.evBound']          = @{ en = 'Driver bound: {0}'; ar = 'الدرايفر المرتبط: {0}' }
+$script:Str['fix.evNone']           = @{ en = 'Driver bound: none'; ar = 'الدرايفر المرتبط: مفيش' }
+$script:Str['fix.evWu']             = @{ en = 'Windows Update offers: {0}  version {1}'; ar = 'Windows Update عنده: {0}  إصدار {1}' }
+$script:Str['fix.evWuNone']         = @{ en = 'Windows Update offers: nothing for this device right now'; ar = 'Windows Update ماعندهوش حاجة للجهاز ده دلوقتي' }
+$script:Str['fix.evStore']          = @{ en = 'Already on this PC in the driver store: {0}  ({1})'; ar = 'موجود على الكمبيوتر في driver store: {0}  ({1})' }
+$script:Str['fix.evOff']            = @{ en = 'The device is switched off in Windows'; ar = 'الجهاز متقفل في ويندوز' }
+$script:Str['fix.evRisky']          = @{ en = 'This is a display, network, storage or input device: it gets an extra confirmation'; ar = 'ده جهاز شاشة أو شبكة أو تخزين أو إدخال: بياخد تأكيد زيادة' }
+$script:Str['fix.resultRan']        = @{ en = 'ran'; ar = 'اشتغلت' }
+$script:Str['fix.resultFailed']     = @{ en = 'failed: {0}'; ar = 'فشلت: {0}' }
 
 function Get-LogPath {
     $candidates = New-Object System.Collections.ArrayList
@@ -881,40 +1457,22 @@ function Write-BackupNote {
     param([string]$Folder, $Record)
 
     $lines = New-Object System.Collections.ArrayList
-    $null = $lines.Add('Driver Tool ' + $ScriptVersion + ' - backup of the drivers on this PC')
+    $null = $lines.Add((T-Fmt 'note.title' @($ScriptVersion)))
     $null = $lines.Add('')
-    $null = $lines.Add('Machine        : ' + [string]$env:COMPUTERNAME)
-    $null = $lines.Add('Taken          : ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))
-    $null = $lines.Add('Copied with    : ' + [string]$Record['method'])
-    $null = $lines.Add('Driver packages: ' + [string]$Record['files'])
-    $null = $lines.Add('Folder         : ' + $Folder)
-    $null = $lines.Add('Restore point  : ' + [string]$Record['restorePoint'])
+    $null = $lines.Add((T-Fmt 'note.machine' @([string]$env:COMPUTERNAME)))
+    $null = $lines.Add((T-Fmt 'note.taken' @((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))))
+    $null = $lines.Add((T-Fmt 'note.method' @([string]$Record['method'])))
+    $null = $lines.Add((T-Fmt 'note.packages' @([string]$Record['files'])))
+    $null = $lines.Add((T-Fmt 'note.folder' @($Folder)))
+    $null = $lines.Add((T-Fmt 'note.restore' @([string]$Record['restorePoint'])))
     $null = $lines.Add('')
-    $null = $lines.Add('This folder holds the driver packages Windows already had installed,')
-    $null = $lines.Add('copied out by Windows itself. Nothing was downloaded from the internet.')
+    $null = $lines.Add((T 'note.what1'))
     $null = $lines.Add('')
-    $null = $lines.Add('--- How to put an old driver back ---------------------------------')
-    $null = $lines.Add('1. Device Manager -> right-click the device -> Properties -> Driver')
-    $null = $lines.Add('   -> Roll back driver. This works while Windows still keeps the')
-    $null = $lines.Add('   previous driver, which is usually right after an update.')
-    $null = $lines.Add('2. If that button is greyed out: Device Manager -> right-click the')
-    $null = $lines.Add('   device -> Update driver -> Browse my computer -> pick this folder')
-    $null = $lines.Add('   (tick Include subfolders) -> Next.')
-    $null = $lines.Add('3. If the PC itself misbehaves: Start -> "Create a restore point" ->')
-    $null = $lines.Add('   System Restore -> choose the point named "Driver Tool".')
-    $null = $lines.Add('4. If the screen or the network stops working: hold Shift while you')
-    $null = $lines.Add('   click Restart to get into Safe Mode, then do step 1 or 2 there.')
-    $null = $lines.Add('')
-    $null = $lines.Add('--- بالعربي ---------------------------------------------------------')
-    $null = $lines.Add('الفولدر ده فيه نسخة من درايفرات الويندوز اللي كانت متثبتة قبل التحديث،')
-    $null = $lines.Add('ونسخها ويندوز نفسه. مفيش أي حاجة اتحمّلت من النت.')
-    $null = $lines.Add('لو حصلت مشكلة بعد تثبيت درايفر:')
-    $null = $lines.Add('1. Device Manager -> رايت كليك على الجهاز -> Properties -> Driver ->')
-    $null = $lines.Add('   Roll back driver. ده بيشتغل لو ويندوز لسه محتفظ بالدرايفر القديم.')
-    $null = $lines.Add('2. لو الزرار مش متاح: Update driver -> Browse my computer -> اختار')
-    $null = $lines.Add('   الفولدر ده وعلّم على Include subfolders -> Next.')
-    $null = $lines.Add('3. لو الجهاز نفسه بايظ: System Restore واختار النقطة اللي اسمها Driver Tool.')
-    $null = $lines.Add('4. لو الشاشة أو الشبكة وقعت: Shift + Restart تدخل Safe Mode، ونفّذ 1 أو 2.')
+    $null = $lines.Add((T 'note.head'))
+    $null = $lines.Add((T 'note.s1'))
+    $null = $lines.Add((T 'note.s2'))
+    $null = $lines.Add((T 'note.s3'))
+    $null = $lines.Add((T 'note.s4'))
 
     $notePath = Join-Path $Folder 'how-to-restore.txt'
     try {
@@ -932,7 +1490,7 @@ function New-DriverBackup {
         size         = [int64]0
         method       = ''
         error        = ''
-        restorePoint = 'not attempted'
+        restorePoint = (T 'bk.notAttempted')
         restoreName  = ''
         seconds      = 0
     }
@@ -1026,7 +1584,7 @@ function New-DriverBackup {
         } catch { $off = $false }
 
         if ($off) {
-            $rec['restorePoint'] = 'System Protection is turned off on this PC, so no restore point was made.'
+            $rec['restorePoint'] = (T 'bk.sysProtOff')
         } else {
             $name = 'Driver Tool - before driver install ' + (Get-Date).ToString('yyyy-MM-dd HH:mm')
             $before = -1
@@ -1044,7 +1602,7 @@ function New-DriverBackup {
                 Checkpoint-Computer -Description $name -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
                 $made = $true
             } catch {
-                $rec['restorePoint'] = 'Windows did not make a restore point: ' + (Get-OneLine $_.Exception.Message)
+                $rec['restorePoint'] = (T-Fmt 'bk.failed' @((Get-OneLine $_.Exception.Message)))
                 Log-Line ('Backup: restore point failed: ' + $_.Exception.Message)
             }
 
@@ -1060,17 +1618,17 @@ function New-DriverBackup {
                 } catch { $after = -1 }
 
                 if ($after -gt $before) {
-                    $rec['restorePoint'] = 'Restore point created.'
+                    $rec['restorePoint'] = (T 'bk.created')
                     $rec['restoreName'] = $name
                     Log-Line ('Backup: restore point created (' + $name + ')')
                 } else {
-                    $rec['restorePoint'] = 'Windows accepted the request but added no restore point. Windows normally allows one restore point every 24 hours, and System Protection may be off. The driver files are still backed up.'
+                    $rec['restorePoint'] = (T 'bk.noPoint')
                     Log-Line ('Backup: no new restore point appeared.')
                 }
             }
         }
     } catch {
-        $rec['restorePoint'] = 'Restore point not attempted: ' + (Get-OneLine $_.Exception.Message)
+        $rec['restorePoint'] = (T-Fmt 'bk.notAttemptedReason' @((Get-OneLine $_.Exception.Message)))
     }
 
     # --- 3) a note in the folder so the backup is usable months later ---
@@ -1293,15 +1851,15 @@ function Get-ProblemFamily {
 function Get-FamilyMeaning {
     param([string]$Family)
 
-    if ($Family -eq 'missing-driver') { return 'Windows has no working driver bound to this device.' }
-    if ($Family -eq 'failed-start') { return 'A driver is there but the device did not start with it.' }
-    if ($Family -eq 'disabled') { return 'The device is turned off in Windows, so nothing is wrong with the driver itself.' }
-    if ($Family -eq 'blocked') { return 'Windows is refusing the driver: signature or a block list, not a missing file.' }
-    if ($Family -eq 'reboot') { return 'Windows needs a restart before this device can work.' }
-    if ($Family -eq 'resource') { return 'The device cannot get the resources it needs (IRQ, memory, I/O).' }
-    if ($Family -eq 'hardware') { return 'Windows cannot see the hardware itself.' }
-    if ($Family -eq 'none') { return 'No problem recorded for this device.' }
-    return 'Windows reports a problem but the code does not say what kind.'
+    if ($Family -eq 'missing-driver') { return (T 'fam.missing-driver') }
+    if ($Family -eq 'failed-start') { return (T 'fam.failed-start') }
+    if ($Family -eq 'disabled') { return (T 'fam.disabled') }
+    if ($Family -eq 'blocked') { return (T 'fam.blocked') }
+    if ($Family -eq 'reboot') { return (T 'fam.reboot') }
+    if ($Family -eq 'resource') { return (T 'fam.resource') }
+    if ($Family -eq 'hardware') { return (T 'fam.hardware') }
+    if ($Family -eq 'none') { return (T 'fam.none') }
+    return (T 'fam.unknown')
 }
 
 function Get-ProblemName {
@@ -1521,24 +2079,24 @@ function Get-FixPlan {
     }
 
     if ($family -eq 'disabled') {
-        $null = $add.Invoke('enable', 'Turn this device back on', 'It is switched off in Windows, so turning it on is the whole fix.')
-        $null = $add.Invoke('restart', 'Restart the device', 'If it still reports a problem after being turned on, restarting it reloads the driver.')
+        $null = $add.Invoke('enable', (T 'plan.enable.label'), (T 'plan.enable.why'))
+        $null = $add.Invoke('restart', (T 'plan.restart.label'), (T 'plan.restart.why2'))
     } elseif ($family -eq 'missing-driver') {
-        if ($WuUpdate) { $null = $add.Invoke('wuinstall', ('Install the Windows Update driver ' + [string]$WuUpdate.Version), 'Windows Update offers a driver for this exact hardware.') }
-        if ($StoreDriver) { $null = $add.Invoke('storeinstall', ('Use the driver already on this PC (' + [string]$StoreDriver['Version'] + ')'), 'A newer matching driver is already in the Windows driver store, so nothing has to be downloaded.') }
-        $null = $add.Invoke('restart', 'Restart the device', 'A restart makes Windows pick the driver up again.')
+        if ($WuUpdate) { $null = $add.Invoke('wuinstall', (T-Fmt 'plan.wu.label' @([string]$WuUpdate.Version)), (T 'plan.wu.why')) }
+        if ($StoreDriver) { $null = $add.Invoke('storeinstall', (T-Fmt 'plan.store.label' @([string]$StoreDriver['Version'])), (T 'plan.store.why')) }
+        $null = $add.Invoke('restart', (T 'plan.restart.label'), (T 'plan.restart.why3'))
     } elseif ($family -eq 'failed-start') {
-        $null = $add.Invoke('restart', 'Restart the device', 'This reloads the driver without touching anything else.')
-        if ($StoreDriver) { $null = $add.Invoke('storeinstall', ('Switch to the driver already on this PC (' + [string]$StoreDriver['Version'] + ')'), 'A newer matching driver is already in the Windows driver store.') }
-        if ($WuUpdate) { $null = $add.Invoke('wuinstall', ('Install the Windows Update driver ' + [string]$WuUpdate.Version), 'Windows Update offers a driver for this exact hardware.') }
+        $null = $add.Invoke('restart', (T 'plan.restart.label'), (T 'plan.restart.why'))
+        if ($StoreDriver) { $null = $add.Invoke('storeinstall', (T-Fmt 'plan.store.label2' @([string]$StoreDriver['Version'])), (T 'plan.store.why2')) }
+        if ($WuUpdate) { $null = $add.Invoke('wuinstall', (T-Fmt 'plan.wu.label' @([string]$WuUpdate.Version)), (T 'plan.wu.why')) }
     } elseif ($family -eq 'reboot') {
-        $null = $add.Invoke('none', 'Restart the PC', 'Windows has already queued the change; only a restart finishes it.')
+        $null = $add.Invoke('none', (T 'plan.reboot.label'), (T 'plan.reboot.why'))
     } elseif ($family -eq 'hardware') {
-        $null = $add.Invoke('scan', 'Look for the hardware again', 'Windows may just have lost sight of the device.')
+        $null = $add.Invoke('scan', (T 'plan.scan.label'), (T 'plan.scan.why'))
     } elseif ($family -eq 'resource' -or $family -eq 'blocked') {
-        $null = $add.Invoke('none', 'Read the explanation', 'This one is not a driver install: it needs a BIOS, firmware or signature decision, so the tool explains it instead of guessing.')
+        $null = $add.Invoke('none', (T 'plan.explain.label'), (T 'plan.explain.why'))
     } else {
-        $null = $add.Invoke('restart', 'Restart the device', 'For a code the tool cannot place, restarting the device is the safest thing to try once.')
+        $null = $add.Invoke('restart', (T 'plan.restart.label'), (T 'plan.restart.why4'))
     }
 
     return ,$steps
@@ -1677,6 +2235,12 @@ function Invoke-WorkerDeviceFix {
     return $payload
 }
 
+function Invoke-WorkerHealth {
+    Initialize-Language
+    $h = Get-HealthReport
+    return @{ ok = $true; health = $h }
+}
+
 function Invoke-WorkerUpdateCheck {
     $payload = @{
         ok = $false; error = ''; latest = ''; zipName = ''; zipUrl = ''
@@ -1744,8 +2308,8 @@ function Get-VendorGuidance {
         $null = $add.Invoke(
             (([string]$d.Class) + ': ' + [string]$d.Name),
             (([string]$d.Version + '  ' + [string]$d.Date).Trim()),
-            ('Vendor (' + [string]$v['Name'] + ')'),
-            ([string]$v['Name'] + ' official driver page'),
+            (T-Fmt 'ven.vendorOf' @([string]$v['Name'])),
+            (T-Fmt 'ven.vendorPage' @([string]$v['Name'])),
             [string]$v['Url'])
     }
 
@@ -1753,13 +2317,13 @@ function Get-VendorGuidance {
     $oem = Get-OemSupport $Sys.Maker
     if ($oem) {
         $modelText = (([string]$Sys.Maker + ' ' + [string]$Sys.ModelExact).Trim())
-        if ($Sys.Serial) { $modelText = $modelText + '  (service tag ' + [string]$Sys.Serial + ')' }
-        $null = $add.Invoke(('BIOS / firmware: ' + $Sys.BIOS), $Sys.BiosDate, ('Vendor (' + $oem.Name + ')'), ($oem.Name + ' support: BIOS and drivers'), $oem.Url)
-        $null = $add.Invoke(('Whole machine: ' + $modelText), '', ('Vendor (' + $oem.Name + ')'), ($oem.Name + ' support page for this model'), $oem.Url)
+        if ($Sys.Serial) { $modelText = (T-Fmt 'ven.serialTag' @($modelText, [string]$Sys.Serial)) }
+        $null = $add.Invoke((T-Fmt 'ven.bios' @([string]$Sys.BIOS)), $Sys.BiosDate, (T-Fmt 'ven.vendorOf' @([string]$oem.Name)), (T-Fmt 'ven.biosSupport' @([string]$oem.Name)), $oem.Url)
+        $null = $add.Invoke((T-Fmt 'ven.whole' @($modelText)), '', (T-Fmt 'ven.vendorOf' @([string]$oem.Name)), (T-Fmt 'ven.wholeSupport' @([string]$oem.Name)), $oem.Url)
     }
 
     $catalog = 'https://www.catalog.update.microsoft.com/Search.aspx?q='
-    $null = $add.Invoke('Any device in the table below', '', 'Microsoft', 'Search the Microsoft Update Catalog', ($catalog + [uri]::EscapeDataString('driver')))
+    $null = $add.Invoke((T 'ven.anyDevice'), '', 'Microsoft', (T 'ven.catalog'), ($catalog + [uri]::EscapeDataString('driver')))
 
     return ,$rows
 }
@@ -1772,11 +2336,11 @@ function Get-DriverPolicyFacts {
         $v = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -Name 'ExcludeWUDriversInQualityUpdate' -ErrorAction Stop).ExcludeWUDriversInQualityUpdate
     } catch { $v = $null }
     if ($null -eq $v) {
-        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = '(not set)'; Meaning = 'No group policy is blocking driver updates from Windows Update.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = (T 'pol.notSet'); Meaning = (T 'pol.excl.notset') })
     } elseif ([int]$v -eq 1) {
-        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = '1'; Meaning = 'Group policy BLOCKS driver updates from Windows Update. Windows Update will not offer drivers until this is cleared.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = '1'; Meaning = (T 'pol.excl.block') })
     } else {
-        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = [string]$v; Meaning = 'Policy present but not blocking driver updates.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'ExcludeWUDriversInQualityUpdate'; Value = [string]$v; Meaning = (T 'pol.excl.ok') })
     }
 
     $s = $null
@@ -1784,26 +2348,298 @@ function Get-DriverPolicyFacts {
         $s = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' -Name 'SearchOrderConfig' -ErrorAction Stop).SearchOrderConfig
     } catch { $s = $null }
     if ($null -eq $s) {
-        $null = $facts.Add([pscustomobject]@{ Name = 'DriverSearching\SearchOrderConfig'; Value = '(not set)'; Meaning = 'Default: Windows may install drivers from Windows Update.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'DriverSearching\SearchOrderConfig'; Value = (T 'pol.notSet'); Meaning = (T 'pol.order.notset') })
     } else {
         $sv = -1
         try { $sv = [int]$s } catch { $sv = -1 }
-        $meaning = 'value ' + [string]$s
-        if ($sv -eq 0) { $meaning = '0 = never install driver software from Windows Update.' }
-        if ($sv -eq 1) { $meaning = '1 = always install the best driver from Windows Update.' }
-        if ($sv -eq 2) { $meaning = '2 = install from Windows Update only if the driver is not found on the PC.' }
-        if ($sv -eq 4) { $meaning = '4 = device installation settings set to No: Windows Update will not offer drivers.' }
+        $meaning = (T-Fmt 'pol.order.other' @([string]$s))
+        if ($sv -eq 0) { $meaning = (T 'pol.order.0') }
+        if ($sv -eq 1) { $meaning = (T 'pol.order.1') }
+        if ($sv -eq 2) { $meaning = (T 'pol.order.2') }
+        if ($sv -eq 4) { $meaning = (T 'pol.order.4') }
         $null = $facts.Add([pscustomobject]@{ Name = 'DriverSearching\SearchOrderConfig'; Value = [string]$s; Meaning = $meaning })
     }
 
     try {
         $svc = Get-Service -Name 'wuauserv' -ErrorAction Stop
-        $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = [string]$svc.Status; Meaning = 'Windows Update service state at the time of the run.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = [string]$svc.Status; Meaning = (T 'pol.svc') })
     } catch {
-        $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = 'unknown'; Meaning = 'Could not read the service state.' })
+        $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = (T 'rep.unknown'); Meaning = (T 'pol.svcUnknown') })
     }
 
     return ,$facts
+}
+
+
+# =====================================================================
+# Health check: disks, battery, memory and the System log.
+# Everything here only reads. Nothing is changed, deleted or installed.
+# Windows is the only source: no vendor tool, no bundled binary.
+# =====================================================================
+function Get-ErrorNote {
+    param([int]$Id)
+    if ($Id -eq 41) { return (T 'diag.errNote41') }
+    if ($Id -eq 6008) { return (T 'diag.errNote6008') }
+    if ($Id -eq 7) { return (T 'diag.errNote7') }
+    if ($Id -eq 11) { return (T 'diag.errNote11') }
+    if ($Id -eq 51) { return (T 'diag.errNote51') }
+    if ($Id -eq 153) { return (T 'diag.errNote153') }
+    if ($Id -eq 17) { return (T 'diag.errNote17') }
+    if ($Id -eq 18) { return (T 'diag.errNote18') }
+    if ($Id -eq 19) { return (T 'diag.errNote19') }
+    if ($Id -eq 1001) { return (T 'diag.errNote1001') }
+    return ''
+}
+
+function Get-HealthWord {
+    param([string]$Word)
+    if (-not $Word) { return (T 'rep.unknown') }
+    if ($Word -eq 'Healthy') { return (T 'diag.healthy') }
+    if ($Word -eq 'Warning') { return (T 'diag.warning') }
+    if ($Word -eq 'Unhealthy') { return (T 'diag.unhealthy') }
+    return $Word
+}
+
+function Get-HealthDisks {
+    $out = New-Object System.Collections.ArrayList
+    $disks = @()
+    try { $disks = @(Get-PhysicalDisk -ErrorAction Stop) } catch { $disks = @() }
+    foreach ($d in $disks) {
+        $rec = @{
+            model = [string]$d.FriendlyName
+            media = [string]$d.MediaType
+            sizeGb = 0
+            health = [string]$d.HealthStatus
+            temp = ''
+            wear = ''
+            readErrors = ''
+            writeErrors = ''
+            powerOn = ''
+            verdict = 'ok'
+        }
+        try { $rec.sizeGb = [math]::Round(([double]$d.Size / 1GB), 0) } catch { }
+        $rc = $null
+        try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch { $rc = $null }
+        if ($rc) {
+            try { if ($null -ne $rc.Temperature) { $rec.temp = [string]$rc.Temperature } } catch { }
+            try { if ($null -ne $rc.Wear) { $rec.wear = [string]$rc.Wear } } catch { }
+            try { if ($null -ne $rc.ReadErrorsTotal) { $rec.readErrors = [string]$rc.ReadErrorsTotal } } catch { }
+            try { if ($null -ne $rc.WriteErrorsTotal) { $rec.writeErrors = [string]$rc.WriteErrorsTotal } } catch { }
+            try { if ($null -ne $rc.PowerOnHours) { $rec.powerOn = [string]$rc.PowerOnHours } } catch { }
+        }
+        $w = -1
+        $t = -1
+        $re = -1
+        try { if ($rec.wear -ne '') { $w = [int]$rec.wear } } catch { $w = -1 }
+        try { if ($rec.temp -ne '') { $t = [int]$rec.temp } } catch { $t = -1 }
+        try { if ($rec.readErrors -ne '') { $re = [int64]$rec.readErrors } } catch { $re = -1 }
+        if ($rec.health -and $rec.health -ne 'Healthy') { $rec.verdict = 'act' }
+        elseif ($w -ge 80 -or $t -ge 70 -or $re -gt 0) { $rec.verdict = 'watch' }
+        $null = $out.Add($rec)
+    }
+    return ,$out
+}
+
+function Get-HealthBattery {
+    $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = '' }
+    $b = @()
+    try { $b = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop) } catch { $b = @() }
+    if ($b.Count -eq 0) { return $rec }
+    $rec.present = $true
+    try { $rec.name = [string]$b[0].Name } catch { }
+    try { if ($null -ne $b[0].EstimatedChargeRemaining) { $rec.charge = [string]$b[0].EstimatedChargeRemaining } } catch { }
+
+    $xmlPath = ''
+    try { $xmlPath = Join-Path ([System.IO.Path]::GetTempPath()) ('dt-battery-' + [guid]::NewGuid().ToString('N') + '.xml') } catch { $xmlPath = '' }
+    if ($xmlPath) {
+        try { $null = & powercfg.exe /batteryreport /XML /OUTPUT "$xmlPath" 2>&1 } catch { }
+        try {
+            if (Test-Path -LiteralPath $xmlPath) {
+                $doc = New-Object System.Xml.XmlDocument
+                $doc.Load($xmlPath)
+                $nodes = $doc.SelectNodes("//*[local-name()='Battery']")
+                if ($nodes -and $nodes.Count -gt 0) {
+                    foreach ($child in $nodes[0].ChildNodes) {
+                        $nm = [string]$child.LocalName
+                        if ($nm -eq 'DesignCapacity') { try { $rec.design = [int64]$child.InnerText } catch { } }
+                        if ($nm -eq 'FullChargeCapacity') { try { $rec.full = [int64]$child.InnerText } catch { } }
+                        if ($nm -eq 'CycleCount') { try { $rec.cycles = [string]$child.InnerText } catch { } }
+                    }
+                }
+            }
+        } catch { }
+        try { if (Test-Path -LiteralPath $xmlPath) { Remove-Item -LiteralPath $xmlPath -Force -ErrorAction SilentlyContinue } } catch { }
+    }
+    if ($rec.design -gt 0 -and $rec.full -gt 0) {
+        try { $rec.healthPct = [int][math]::Round((100.0 * [double]$rec.full / [double]$rec.design), 0) } catch { $rec.healthPct = -1 }
+    }
+    return $rec
+}
+
+function Get-HealthMemory {
+    $rec = @{ totalGb = 0; slots = 0; modules = New-Object System.Collections.ArrayList }
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $rec.totalGb = [math]::Round(([double]$os.TotalVisibleMemorySize / 1MB), 1)
+    } catch { }
+    try {
+        $arr = @(Get-CimInstance -ClassName Win32_PhysicalMemoryArray -ErrorAction Stop)
+        if ($arr.Count -gt 0) { $rec.slots = [int]$arr[0].MemoryDevices }
+    } catch { }
+    try {
+        foreach ($m in @(Get-CimInstance -ClassName Win32_PhysicalMemory -ErrorAction Stop)) {
+            $null = $rec.modules.Add(@{
+                slot = [string]$m.DeviceLocator
+                sizeGb = [math]::Round(([double]$m.Capacity / 1GB), 0)
+                speed = [string]$m.Speed
+                maker = ([string]$m.Manufacturer).Trim()
+                part = ([string]$m.PartNumber).Trim()
+            })
+        }
+    } catch { }
+    return $rec
+}
+
+function Get-HealthErrors {
+    $rec = @{ days = 7; critical = 0; error = 0; groups = New-Object System.Collections.ArrayList; available = $true; total = 0 }
+    $ev = @()
+    try {
+        $start = (Get-Date).AddDays(-7)
+        $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Level = 1, 2; StartTime = $start } -MaxEvents 500 -ErrorAction Stop)
+    } catch {
+        $msg = [string]$_.Exception.Message
+        if ($msg -like '*No events were found*') { $ev = @() }
+        else { $rec.available = $false; $ev = @() }
+    }
+    $rec.total = $ev.Count
+    foreach ($e in $ev) {
+        try { if ([int]$e.Level -eq 1) { $rec.critical = $rec.critical + 1 } else { $rec.error = $rec.error + 1 } } catch { }
+    }
+    $map = @{}
+    foreach ($e in $ev) {
+        $key = ''
+        try { $key = [string]$e.ProviderName + '|' + [string]$e.Id } catch { continue }
+        if (-not $map.ContainsKey($key)) {
+            $map[$key] = @{ source = [string]$e.ProviderName; id = 0; count = 0; last = $e.TimeCreated; level = 0 }
+            try { $map[$key].id = [int]$e.Id } catch { }
+            try { $map[$key].level = [int]$e.Level } catch { }
+        }
+        $map[$key].count = $map[$key].count + 1
+        try { if ($e.TimeCreated -gt $map[$key].last) { $map[$key].last = $e.TimeCreated } } catch { }
+    }
+    $sorted = @($map.Values | Sort-Object -Property @{ Expression = { $_.count }; Descending = $true })
+    $i = 0
+    foreach ($g in $sorted) {
+        if ($i -ge 8) { break }
+        $null = $rec.groups.Add($g)
+        $i = $i + 1
+    }
+    return $rec
+}
+
+function Get-HealthReport {
+    $h = @{
+        ok = $true
+        stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        disks = (New-Object System.Collections.ArrayList)
+        battery = $null
+        memory = $null
+        errors = $null
+    }
+    try { $h.disks = Get-HealthDisks } catch { $h.disks = (New-Object System.Collections.ArrayList) }
+    try { $h.battery = Get-HealthBattery } catch { $h.battery = $null }
+    try { $h.memory = Get-HealthMemory } catch { $h.memory = $null }
+    try { $h.errors = Get-HealthErrors } catch { $h.errors = $null }
+    return $h
+}
+
+function Format-HealthText {
+    param($H)
+
+    $L = New-Object System.Collections.ArrayList
+    if ($null -eq $H) {
+        $null = $L.Add((T 'diag.notAvailable'))
+        return $L
+    }
+    $null = $L.Add((T 'diag.readOnly'))
+    $null = $L.Add('')
+
+    $null = $L.Add('== ' + (T 'diag.disks') + ' ==')
+    if ($null -eq $H.disks -or $H.disks.Count -eq 0) {
+        $null = $L.Add((T 'diag.noDisks'))
+    } else {
+        foreach ($d in $H.disks) {
+            $null = $L.Add((T-Fmt 'diag.diskLine' @([string]$d.model, [string]$d.media, [string]$d.sizeGb)))
+            $tmp = [string]$d.temp
+            if (-not $tmp) { $tmp = (T 'diag.na') }
+            $wr = [string]$d.wear
+            if ($wr -ne '') { $wr = (T-Fmt 'diag.pct' @($wr)) } else { $wr = (T 'diag.na') }
+            $po = [string]$d.powerOn
+            if (-not $po) { $po = (T 'diag.na') }
+            $null = $L.Add('   ' + (T 'diag.health') + ': ' + (Get-HealthWord ([string]$d.health)) + '   ' + (T 'diag.temp') + ': ' + $tmp + '   ' + (T 'diag.wear') + ': ' + $wr + '   ' + (T 'diag.powerOn') + ': ' + $po)
+            $null = $L.Add('   ' + (T 'diag.readErr') + ': ' + [string]$d.readErrors + '   ' + (T 'diag.writeErr') + ': ' + [string]$d.writeErrors)
+            $why = (T 'diag.v.okWhy')
+            $vname = (T 'diag.v.ok')
+            if ([string]$d.verdict -eq 'watch') { $vname = (T 'diag.v.watch'); $why = (T 'diag.v.watchWhy') }
+            if ([string]$d.verdict -eq 'act') { $vname = (T 'diag.v.act'); $why = (T 'diag.v.actWhy') }
+            $null = $L.Add('   ' + (T 'diag.verdict') + ': ' + $vname + '. ' + $why)
+            $null = $L.Add('')
+        }
+    }
+
+    $anyCounter = $false
+    if ($null -ne $H.disks) {
+        foreach ($d in $H.disks) { if ([string]$d.temp -ne '' -or [string]$d.wear -ne '') { $anyCounter = $true } }
+    }
+    if ($null -ne $H.disks -and $H.disks.Count -gt 0 -and -not $anyCounter) { $null = $L.Add((T 'diag.needAdmin')) }
+    $null = $L.Add('')
+
+    $null = $L.Add('== ' + (T 'diag.battery') + ' ==')
+    $b = $H.battery
+    if ($null -eq $b -or -not [bool]$b.present) {
+        $null = $L.Add((T 'diag.noBattery'))
+    } else {
+        if ($b.name) { $null = $L.Add([string]$b.name) }
+        $null = $L.Add('   ' + (T 'diag.design') + ': ' + (T-Fmt 'diag.mWh' @([string]$b.design)))
+        $null = $L.Add('   ' + (T 'diag.full') + ': ' + (T-Fmt 'diag.mWh' @([string]$b.full)))
+        if ([int]$b.healthPct -ge 0) { $null = $L.Add('   ' + (T 'diag.battHealth') + ': ' + (T-Fmt 'diag.pct' @([string]$b.healthPct))) }
+        if ([string]$b.cycles -ne '') { $null = $L.Add('   ' + (T 'diag.cycles') + ': ' + [string]$b.cycles) }
+        if ([string]$b.charge -ne '') { $null = $L.Add('   ' + (T 'diag.charge') + ': ' + (T-Fmt 'diag.pct' @([string]$b.charge))) }
+        $why = (T 'diag.battGood')
+        if ([int]$b.healthPct -ge 0 -and [int]$b.healthPct -lt 80) { $why = (T 'diag.battWatch') }
+        if ([int]$b.healthPct -ge 0 -and [int]$b.healthPct -lt 60) { $why = (T 'diag.battBad') }
+        $null = $L.Add('   ' + $why)
+    }
+    $null = $L.Add('')
+
+    $null = $L.Add('== ' + (T 'diag.memory') + ' ==')
+    $m = $H.memory
+    if ($null -ne $m) {
+        $null = $L.Add((T-Fmt 'diag.memTotal' @([string]$m.totalGb, [string]$m.modules.Count, [string]$m.slots)))
+        foreach ($mod in $m.modules) {
+            $null = $L.Add('   ' + (T-Fmt 'diag.memModule' @([string]$mod.slot, [string]$mod.sizeGb, [string]$mod.speed, [string]$mod.maker, [string]$mod.part)))
+        }
+        $null = $L.Add('   ' + (T 'diag.memNote'))
+    }
+    $null = $L.Add('')
+
+    $null = $L.Add('== ' + (T 'diag.errors') + ' ==')
+    $e = $H.errors
+    if ($null -eq $e) {
+        $null = $L.Add((T 'diag.notAvailable'))
+    } elseif ([int]$e.critical -eq 0 -and [int]$e.error -eq 0) {
+        $null = $L.Add((T 'diag.errNone'))
+    } else {
+        $null = $L.Add((T-Fmt 'diag.errCount' @([string]$e.critical, [string]$e.error)))
+        foreach ($g in $e.groups) {
+            $when = ''
+            try { $when = ([datetime]$g.last).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+            $null = $L.Add('   ' + (T-Fmt 'diag.errGroup' @([string]$g.source, [string]$g.id, [string]$g.count, $when)))
+            $note = Get-ErrorNote ([int]$g.id)
+            if ($note) { $null = $L.Add('      ' + $note) }
+        }
+    }
+    return $L
 }
 
 function Add-HtmlTable {
@@ -1838,19 +2674,19 @@ function Add-HtmlTable {
 
 function Get-ProblemFamilyAction {
     param([string]$Family)
-    if ($Family -eq 'missing-driver') { return 'install a driver (Windows Update, or one already on this PC), then restart the device' }
-    if ($Family -eq 'failed-start') { return 'restart the device, then a different driver if that does not help' }
-    if ($Family -eq 'disabled') { return 'turn the device back on' }
-    if ($Family -eq 'reboot') { return 'a restart of the PC finishes it' }
-    if ($Family -eq 'hardware') { return 'look for the hardware again' }
-    if ($Family -eq 'resource') { return 'explain it: BIOS, firmware or a conflict, not a driver install' }
-    if ($Family -eq 'blocked') { return 'explain it: signature or block list, not a missing file' }
-    return 'restart the device once, then the official page'
+    if ($Family -eq 'missing-driver') { return (T 'act.missing-driver') }
+    if ($Family -eq 'failed-start') { return (T 'act.failed-start') }
+    if ($Family -eq 'disabled') { return (T 'act.disabled') }
+    if ($Family -eq 'reboot') { return (T 'act.reboot') }
+    if ($Family -eq 'hardware') { return (T 'act.hardware') }
+    if ($Family -eq 'resource') { return (T 'act.resource') }
+    if ($Family -eq 'blocked') { return (T 'act.blocked') }
+    return (T 'act.other')
 }
 
 function Get-StatusCell {
     param([string]$Status)
-    if (-not $Status) { return @{ Raw = '<span class="dim">unknown</span>' } }
+    if (-not $Status) { return @{ Raw = ('<span class="dim">' + (Html-Text (T 'rep.unknown')) + '</span>') } }
     if ($Status -eq 'OK') { return @{ Raw = '<span class="ok">OK</span>' } }
     return @{ Raw = ('<span class="bad">' + (Html-Text $Status) + '</span>') }
 }
@@ -1886,7 +2722,7 @@ function Write-Reports {
     $css = 'body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;margin:28px;color:#1b1b1b;background:#fff}' +
            'h1{font-size:22px;margin:0 0 2px}' +
            'h2{font-size:16px;margin:26px 0 8px;border-bottom:1px solid #e3e6ea;padding-bottom:5px}' +
-           'table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 14px}' +
+           'table{border-collapse:collapse;width:100%;font-size:13px;margin:6px 0 14px;direction:ltr}' +
            'th,td{border:1px solid #e3e6ea;padding:5px 8px;text-align:left;vertical-align:top}' +
            'th{background:#f4f6f8;font-weight:600}' +
            'tr:nth-child(even) td{background:#fbfcfd}' +
@@ -1898,82 +2734,84 @@ function Write-Reports {
            '.small{color:#666;font-size:12px}pre{background:#f6f8fa;border:1px solid #e3e6ea;padding:10px;font-size:12px;overflow:auto}'
 
     $null = $html.Add('<!DOCTYPE html>')
-    $null = $html.Add('<html lang="en"><head><meta charset="utf-8">')
-    $null = $html.Add('<title>Driver Tool report - ' + (Html-Text $sys.Machine) + '</title>')
+    $htmlLang = 'en'
+    if (Test-ArabicMode) { $htmlLang = 'ar' }
+    $htmlDir = 'ltr'
+    if (Test-ArabicMode) { $htmlDir = 'rtl' }
+    $null = $html.Add('<html lang="' + $htmlLang + '" dir="' + $htmlDir + '"><head><meta charset="utf-8">')
+    $null = $html.Add('<title>' + (Html-Text (T 'rep.title')) + ' - ' + (Html-Text $sys.Machine) + '</title>')
     $null = $html.Add('<style>' + $css + '</style></head><body>')
 
-    $null = $html.Add('<h1>Driver Tool report</h1>')
-    $null = $html.Add('<div class="meta">' + (Html-Text $sys.Machine) + ' &middot; ' + (Html-Text $sys.UserName) + ' &middot; ' + (Html-Text $Stamp) + ' &middot; run mode: ' + (Html-Text $mode) + '</div>')
+    $null = $html.Add('<h1>' + (Html-Text (T 'rep.title')) + '</h1>')
+    $modeWord = $mode
+    if ($mode -eq 'Scan') { $modeWord = (T 'mode.scan') }
+    if ($mode -eq 'Install') { $modeWord = (T 'mode.install') }
+    if ($mode -eq 'Backup') { $modeWord = (T 'mode.backup') }
+    $null = $html.Add('<div class="meta">' + (Html-Text $sys.Machine) + ' &middot; ' + (Html-Text $sys.UserName) + ' &middot; ' + (Html-Text $Stamp) + ' &middot; ' + (Html-Text (T 'rep.runMode')) + ': ' + (Html-Text $modeWord) + '</div>')
 
-    # Arabic summary
-    $null = $html.Add('<div class="box rtl">')
-    $null = $html.Add('<b>الخلاصة</b><br>')
-    $null = $html.Add('التقرير ده بيسرد كل جهاز على الكمبيوتر مع الدرايفر الحالي: الإصدار والتاريخ والشركة والحالة. وبيسأل Windows Update نفسه عن أي درايفر أحدث متاح للجهاز، ولو اخترت حاجة بيثبّتها بعد تأكيد، وبعدها بيوريك إيه اللي اتغيّر فعلاً.<br>')
-    $null = $html.Add('اللي مش بيغطيه: BIOS وfirmware بتتعمل من صفحة الشركة المصنّعة، ودرايفرات كارت الشاشة والـchipset الحقيقية بتيجي من NVIDIA أو AMD أو Intel مش من Windows Update. اللينكات الرسمية في آخر التقرير.<br>')
-    $null = $html.Add('الأداة دي مش بتجيب أي ملف من أي موقع تاني، ومش بتثبّت أي حاجة من غير اختيارك، ومش بتعمل ريستارت لوحدها.')
-    $null = $html.Add('قبل أي تثبيت، الأداة بتنسخ درايفرات الويندوز الحالية في فولدر <code>Driver Backups</code> على الديسكتوب، ولو النسخ ده فشل مش بتثبّت حاجة خالص.<br>')
-    $null = $html.Add('كل جهاز في الجدول مكتوب جنبه اسم الشركة اللي بتعمله، ولينك صفحتها الرسمية لو هي بتنزل الدرايفر بنفسها، والموديل بالظبط والسيريال فوق.<br>')
+    # Summary box, in the language the tool is set to
+    $sumClass = 'box'
+    if (Test-ArabicMode) { $sumClass = 'box rtl' }
+    $null = $html.Add('<div class="' + $sumClass + '">')
+    $null = $html.Add('<b>' + (Html-Text (T 'rep.summaryTitle')) + '</b><br>')
+    $null = $html.Add((T 'rep.summaryBody'))
     $null = $html.Add('</div>')
 
     # What this run did
-    $null = $html.Add('<h2>What this run did</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.didTitle')) + '</h2>')
     $null = $html.Add('<div class="box">')
     if ($mode -eq 'Install') {
         $installedCount = 0
         foreach ($r in $results) { if ([int]$r['code'] -eq 2 -or [int]$r['code'] -eq 3) { $installedCount = $installedCount + 1 } }
-        $null = $html.Add('Install run: ' + [string]$results.Count + ' update(s) attempted, ' + [string]$installedCount + ' reported success. See "Install results" below.<br>')
+        $null = $html.Add((T-Fmt 'rep.didInstall' @([string]$results.Count, [string]$installedCount)))
         if ($bk) {
-            if ([bool]$bk.ok) { $null = $html.Add('Before anything was installed, the drivers that were on the PC were copied to a backup folder (details below).<br>') }
-            else { $null = $html.Add('The backup did not work, so nothing was installed.<br>') }
+            if ([bool]$bk.ok) { $null = $html.Add((T 'rep.didBackupOk')) }
+            else { $null = $html.Add((T 'rep.didBackupBad')) }
         }
     } else {
-        $null = $html.Add('Read-only run. Nothing was installed and nothing on this PC was changed.<br>')
+        $null = $html.Add((T 'rep.didReadOnly'))
     }
-    $null = $html.Add([string]$devices.Count + ' devices listed, ' + [string]$problems.Count + ' with a problem, ' + [string]$updates.Count + ' driver update(s) offered by Windows Update.')
+    $null = $html.Add((T-Fmt 'rep.didCounts' @([string]$devices.Count, [string]$problems.Count, [string]$updates.Count)))
     $null = $html.Add('</div>')
 
     # Backup
     if ($bk) {
-        $null = $html.Add('<h2>Backup of the current drivers</h2>')
-        $bkResult = 'backup complete'
-        if (-not [bool]$bk.ok) { $bkResult = 'backup failed - nothing was installed' }
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.backupTitle')) + '</h2>')
+        $bkResult = (T 'rep.backupOk')
+        if (-not [bool]$bk.ok) { $bkResult = (T 'rep.backupBad') }
         $bkRows = New-Object System.Collections.ArrayList
-        $null = $bkRows.Add(@('Folder', [string]$bk.folder))
-        $null = $bkRows.Add(@('Driver packages copied', [string]$bk.files))
-        $null = $bkRows.Add(@('Size on disk', (Get-SizeText $bk.size)))
-        $null = $bkRows.Add(@('Copied with', [string]$bk.method))
-        $null = $bkRows.Add(@('Restore point', [string]$bk.restorePoint))
-        $null = $bkRows.Add(@('Result', $bkResult))
-        Add-HtmlTable -Lines $html -Headers @('Item', 'Value') -Rows $bkRows
-        $null = $html.Add('<div class="box"><b>If a device stops working after a driver update</b><ol>')
-        $null = $html.Add('<li>Device Manager &rarr; right-click the device &rarr; Properties &rarr; Driver &rarr; <b>Roll back driver</b>. This works while Windows still keeps the previous driver, which is usually right after the update.</li>')
-        $null = $html.Add('<li>If that button is greyed out: Device Manager &rarr; right-click the device &rarr; Update driver &rarr; Browse my computer &rarr; pick the backup folder above (tick Include subfolders) &rarr; Next.</li>')
-        $null = $html.Add('<li>Start &rarr; "Create a restore point" &rarr; System Restore &rarr; choose the point named "Driver Tool".</li>')
-        $null = $html.Add('<li>If the screen or the network stops working: hold Shift while clicking Restart to get into Safe Mode, then do step 1 or 2 there.</li>')
+        $null = $bkRows.Add(@((T 'rep.folder'), [string]$bk.folder))
+        $null = $bkRows.Add(@((T 'rep.packages'), [string]$bk.files))
+        $null = $bkRows.Add(@((T 'rep.size'), (Get-SizeText $bk.size)))
+        $null = $bkRows.Add(@((T 'rep.method'), [string]$bk.method))
+        $null = $bkRows.Add(@((T 'rep.restorePoint'), [string]$bk.restorePoint))
+        $null = $bkRows.Add(@((T 'rep.result'), $bkResult))
+        Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value')) -Rows $bkRows
+        $null = $html.Add('<div class="box"><b>' + (Html-Text (T 'rep.restoreTitle')) + '</b><ol>')
+        $null = $html.Add('<li>' + (T 'rep.restore1') + '</li>')
+        $null = $html.Add('<li>' + (T 'rep.restore2') + '</li>')
+        $null = $html.Add('<li>' + (T 'rep.restore3') + '</li>')
+        $null = $html.Add('<li>' + (T 'rep.restore4') + '</li>')
         $null = $html.Add('</ol></div>')
-        $null = $html.Add('<div class="box rtl"><b>لو حصلت مشكلة بعد تثبيت درايفر</b><br>')
-        $null = $html.Add('قبل أي تثبيت، الأداة بتنسخ درايفرات الويندوز الحالية في فولدر <code>Driver Backups</code> على الديسكتوب، وجواه ملف <code>how-to-restore.txt</code> فيه نفس الخطوات دي. النسخ بيحصل بـWindows نفسه، ومفيش أي تحميل من النت.<br>')
-        $null = $html.Add('أسهل رجوع: من Device Manager، رايت كليك على الجهاز، Properties، تبويب Driver، وبعدين Roll back driver. لو الزرار مش متاح، اختار Update driver وبعدها Browse my computer وحدد فولدر النسخة الاحتياطية. ولو الجهاز نفسه بايظ، استخدم System Restore أو ادخل Safe Mode بـShift + Restart.<br>')
-        $null = $html.Add('</div>')
     }
 
     # System
-    $null = $html.Add('<h2>This computer</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.sysTitle')) + '</h2>')
     $sysRows = New-Object System.Collections.ArrayList
-    $null = $sysRows.Add(@('Windows', $sys.OS))
-    $null = $sysRows.Add(@('Make and model', ($sys.Maker + ' ' + $sys.ModelExact).Trim()))
-    if ($sys.Product) { $null = $sysRows.Add(@('Model as Windows reports it', [string]$sys.Model)) }
-    if ($sys.Serial) { $null = $sysRows.Add(@('Service tag / serial', [string]$sys.Serial)) }
-    if ($sys.Board) { $null = $sysRows.Add(@('Main board', [string]$sys.Board)) }
-    $null = $sysRows.Add(@('Processor', $sys.CPU))
-    $null = $sysRows.Add(@('Memory', $sys.RAM))
-    $null = $sysRows.Add(@('BIOS', ($sys.BIOS + '  ' + $sys.BIOSDate).Trim()))
-    $null = $sysRows.Add(@('Graphics', $sys.GPU))
-    $null = $sysRows.Add(@('Graphics driver', $sys.GPUDriver))
-    Add-HtmlTable -Lines $html -Headers @('Item', 'Value') -Rows $sysRows
+    $null = $sysRows.Add(@((T 'rep.windows'), $sys.OS))
+    $null = $sysRows.Add(@((T 'rep.make'), ($sys.Maker + ' ' + $sys.ModelExact).Trim()))
+    if ($sys.Product) { $null = $sysRows.Add(@((T 'rep.modelWindows'), [string]$sys.Model)) }
+    if ($sys.Serial) { $null = $sysRows.Add(@((T 'rep.serial'), [string]$sys.Serial)) }
+    if ($sys.Board) { $null = $sysRows.Add(@((T 'rep.board'), [string]$sys.Board)) }
+    $null = $sysRows.Add(@((T 'rep.cpu'), $sys.CPU))
+    $null = $sysRows.Add(@((T 'rep.ram'), $sys.RAM))
+    $null = $sysRows.Add(@((T 'rep.bios'), ($sys.BIOS + '  ' + $sys.BIOSDate).Trim()))
+    $null = $sysRows.Add(@((T 'rep.gpu'), $sys.GPU))
+    $null = $sysRows.Add(@((T 'rep.gpuDriver'), $sys.GPUDriver))
+    Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value')) -Rows $sysRows
 
     # Updates
-    $null = $html.Add('<h2>Driver updates from Windows Update</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.updTitle')) + '</h2>')
     if ($updates.Count -gt 0) {
         $upRows = New-Object System.Collections.ArrayList
         foreach ($u in $updates) {
@@ -1988,18 +2826,18 @@ function Write-Reports {
                 [string]$u.VersionDate
             ))
         }
-        Add-HtmlTable -Lines $html -Headers @('#', 'Update', 'Version', 'Size', 'Device on this PC', 'Driver date') -Rows $upRows
+        Add-HtmlTable -Lines $html -Headers @((T 'rep.colNo'), (T 'rep.colUpdate'), (T 'rep.colVersion'), (T 'rep.colSize'), (T 'rep.colDeviceOnPc'), (T 'rep.colDate')) -Rows $upRows
     } else {
-        $null = $html.Add('<div class="box">Windows Update is not offering a newer driver for this PC right now.')
+        $null = $html.Add('<div class="box">' + (Html-Text (T 'rep.noUpdates')))
         if ($wuInfo) {
-            if ($wuInfo['error']) { $null = $html.Add('<br>Last search message: ' + (Html-Text $wuInfo['error'])) }
+            if ($wuInfo['error']) { $null = $html.Add('<br>' + (Html-Text (T-Fmt 'rep.lastSearchMsg' @([string]$wuInfo['error'])))) }
         }
-        $null = $html.Add('<br>That is normal. Windows Update only carries drivers that a vendor has published to it, and it never carries BIOS or firmware. For graphics, chipset and BIOS use the official vendor pages at the end of this report.</div>')
+        $null = $html.Add('<br>' + (Html-Text (T 'rep.noUpdatesWhy')) + '</div>')
     }
 
     # Install results
     if ($results.Count -gt 0) {
-        $null = $html.Add('<h2>Install results</h2>')
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.instTitle')) + '</h2>')
         $resRows = New-Object System.Collections.ArrayList
         foreach ($r in $results) {
             $note = [string]$r['note']
@@ -2008,16 +2846,16 @@ function Write-Reports {
                 [string]$r['download'],
                 [string]$r['install'],
                 [string]$r['hresult'],
-                (([string]$r['reboot']) -replace 'True', 'yes' -replace 'False', 'no'),
+                (([string]$r['reboot']) -replace 'True', (T 'rep.yes') -replace 'False', (T 'rep.no')),
                 $note
             ))
         }
-        Add-HtmlTable -Lines $html -Headers @('Update', 'Download', 'Install', 'Error code', 'Restart needed', 'Note') -Rows $resRows
+        Add-HtmlTable -Lines $html -Headers @((T 'rep.colUpdate'), (T 'rep.colDownload'), (T 'rep.colInstall'), (T 'rep.colError'), (T 'rep.colRestart'), (T 'rep.colNote')) -Rows $resRows
     }
 
     # Changes
     if ($changes.Count -gt 0) {
-        $null = $html.Add('<h2>What changed on the devices</h2>')
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.chgTitle')) + '</h2>')
         $chRows = New-Object System.Collections.ArrayList
         foreach ($c in $changes) {
             $null = $chRows.Add(@(
@@ -2029,13 +2867,13 @@ function Write-Reports {
                 [string]$c.NewStatus
             ))
         }
-        Add-HtmlTable -Lines $html -Headers @('Device', 'Class', 'Before', 'After', 'Status before', 'Status after') -Rows $chRows
-        $null = $html.Add('<div class="small">A driver version can stay the same until the PC restarts. If nothing changed here and an install reported success, restart and check again.</div>')
+        Add-HtmlTable -Lines $html -Headers @((T 'col.device'), (T 'col.class'), (T 'rep.colBefore'), (T 'rep.colAfter'), (T 'rep.colStatusBefore'), (T 'rep.colStatusAfter')) -Rows $chRows
+        $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.chgNote')) + '</div>')
     }
 
     # Problems
     if ($problems.Count -gt 0) {
-        $null = $html.Add('<h2>Devices with a problem</h2>')
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.probTitle')) + '</h2>')
         $pRows = New-Object System.Collections.ArrayList
         foreach ($p in $problems) {
             $pCode = -1
@@ -2056,14 +2894,14 @@ function Write-Reports {
                 [string]$p.Provider
             ))
         }
-        Add-HtmlTable -Lines $html -Headers @('Device', 'Class', 'Status', 'Problem code', 'Kind of problem', 'What the tool can do', 'Driver version', 'Provider') -Rows $pRows
-        $null = $html.Add('<div class="small">The tool classifies the code by its documented name and by the state of the device, so a code it has never seen still lands in the right kind. Right-click a device in the window to fix it, or press Fix all safe.</div>')
+        Add-HtmlTable -Lines $html -Headers @((T 'col.device'), (T 'col.class'), (T 'col.status'), (T 'rep.colProblemCode'), (T 'rep.colKind'), (T 'rep.colCanDo'), (T 'col.drvVersion'), (T 'col.provider')) -Rows $pRows
+        $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.probNote')) + '</div>')
     }
 
     # Fix attempts
     $fixes = $State['FixAttempts']
     if ($null -ne $fixes -and $fixes.Count -gt 0) {
-        $null = $html.Add('<h2>What the tool tried on problem devices</h2>')
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.fixTitle')) + '</h2>')
         $fRows = New-Object System.Collections.ArrayList
         foreach ($fx in $fixes) {
             $null = $fRows.Add(@(
@@ -2075,12 +2913,12 @@ function Write-Reports {
                 [string]$fx['after']
             ))
         }
-        Add-HtmlTable -Lines $html -Headers @('Device', 'Class', 'Before', 'Step', 'Result', 'After') -Rows $fRows
-        $null = $html.Add('<div class="small">Every step here was started by hand and nothing was deleted. A step that did not change anything is listed too, so the next person can see what was already tried.</div>')
+        Add-HtmlTable -Lines $html -Headers @((T 'col.device'), (T 'col.class'), (T 'rep.colBefore'), (T 'rep.colStep'), (T 'rep.result'), (T 'rep.colAfter')) -Rows $fRows
+        $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.fixNote')) + '</div>')
     }
 
     # All devices
-    $null = $html.Add('<h2>All devices and current drivers</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.allTitle')) + '</h2>')
     $dRows = New-Object System.Collections.ArrayList
     foreach ($d in $devices) {
         $pageCell = @{ Raw = '<span class="dim">-</span>' }
@@ -2100,63 +2938,139 @@ function Write-Reports {
             $pageCell
         ))
     }
-    Add-HtmlTable -Lines $html -Headers @('Device', 'Class', 'Status', 'Driver version', 'Driver date', 'Provider', 'INF', 'Official page') -Rows $dRows
-    $null = $html.Add('<div class="small">The last column opens that vendor''s own driver page where the vendor publishes one. Where it says "maker", the driver comes from the PC maker for this exact model, not from the vendor.</div>')
+    Add-HtmlTable -Lines $html -Headers @((T 'col.device'), (T 'col.class'), (T 'col.status'), (T 'col.drvVersion'), (T 'col.date'), (T 'col.provider'), (T 'rep.colInf'), (T 'rep.colPage')) -Rows $dRows
+    $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.allNote')) + '</div>')
 
     # Vendor pages
-    $null = $html.Add('<h2>Where the real driver comes from</h2>')
-    $null = $html.Add('<div class="small">Windows Update is not the source for these. These are the official vendor pages only.</div>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.vendorTitle')) + '</h2>')
+    $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.vendorNote')) + '</div>')
     $vRows = New-Object System.Collections.ArrayList
     foreach ($l in $links) {
         $cell = @{ Raw = ('<a href="' + (Html-Text $l.Url) + '" target="_blank">' + (Html-Text $l.Label) + '</a>') }
         $null = $vRows.Add(@([string]$l.Hardware, [string]$l.Current, [string]$l.Source, $cell))
     }
-    Add-HtmlTable -Lines $html -Headers @('Hardware', 'Current driver', 'Source', 'Official page') -Rows $vRows
+    Add-HtmlTable -Lines $html -Headers @((T 'rep.colHardware'), (T 'rep.colCurrent'), (T 'rep.colSource'), (T 'rep.colPage')) -Rows $vRows
+
+    # Health check
+    $health = $State['Health']
+    if ($null -eq $health) {
+        try { $health = Get-HealthReport; $State['Health'] = $health } catch { $health = $null }
+    }
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.healthTitle')) + '</h2>')
+    if ($null -ne $health) {
+        $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.healthNote')) + '</div>')
+        $null = $html.Add('<h3>' + (Html-Text (T 'diag.disks')) + '</h3>')
+        if ($null -eq $health.disks -or $health.disks.Count -eq 0) {
+            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.noDisks')) + '</div>')
+        } else {
+            $hdRows = New-Object System.Collections.ArrayList
+            foreach ($d in $health.disks) {
+                $vname = (T 'diag.v.ok')
+                if ([string]$d.verdict -eq 'watch') { $vname = (T 'diag.v.watch') }
+                if ([string]$d.verdict -eq 'act') { $vname = (T 'diag.v.act') }
+                $errText = (([string]$d.readErrors) + ' / ' + ([string]$d.writeErrors)).Trim()
+                $wearText = [string]$d.wear
+                if (-not $wearText) { $wearText = '-' }
+                $null = $hdRows.Add(@(
+                    ([string]$d.model + '  (' + [string]$d.media + ', ' + [string]$d.sizeGb + ' GB)'),
+                    (Get-HealthWord ([string]$d.health)),
+                    [string]$d.temp,
+                    $wearText,
+                    $errText,
+                    $vname
+                ))
+            }
+            Add-HtmlTable -Lines $html -Headers @((T 'rep.colDisk'), (T 'diag.health'), (T 'rep.colTemp'), (T 'rep.colWear'), (T 'rep.colErrors'), (T 'rep.colVerdict')) -Rows $hdRows
+        }
+        $null = $html.Add('<h3>' + (Html-Text (T 'diag.battery')) + '</h3>')
+        $b = $health.battery
+        if ($null -eq $b -or -not [bool]$b.present) {
+            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.noBattery')) + '</div>')
+        } else {
+            $hbRows = New-Object System.Collections.ArrayList
+            if ($b.name) { $null = $hbRows.Add(@((T 'rep.batteryName'), [string]$b.name)) }
+            $null = $hbRows.Add(@((T 'diag.design'), (T-Fmt 'diag.mWh' @([string]$b.design))))
+            $null = $hbRows.Add(@((T 'diag.full'), (T-Fmt 'diag.mWh' @([string]$b.full))))
+            if ([int]$b.healthPct -ge 0) { $null = $hbRows.Add(@((T 'diag.battHealth'), (T-Fmt 'diag.pct' @([string]$b.healthPct)))) }
+            if ([string]$b.cycles -ne '') { $null = $hbRows.Add(@((T 'diag.cycles'), [string]$b.cycles)) }
+            Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value')) -Rows $hbRows
+        }
+        $null = $html.Add('<h3>' + (Html-Text (T 'diag.memory')) + '</h3>')
+        $m = $health.memory
+        if ($null -ne $m) {
+            $hmRows = New-Object System.Collections.ArrayList
+            foreach ($mod in $m.modules) {
+                $null = $hmRows.Add(@(
+                    [string]$mod.slot,
+                    ([string]$mod.sizeGb + ' GB'),
+                    ([string]$mod.speed + ' MHz'),
+                    [string]$mod.maker,
+                    [string]$mod.part
+                ))
+            }
+            Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), 'GB', 'MHz', (T 'col.provider'), (T 'rep.colNote')) -Rows $hmRows
+            $null = $html.Add('<div class="small">' + (Html-Text (T 'diag.memNote')) + '</div>')
+        }
+        $null = $html.Add('<h3>' + (Html-Text (T 'diag.errors')) + '</h3>')
+        $e = $health.errors
+        if ($null -eq $e) {
+            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
+        } elseif ([int]$e.critical -eq 0 -and [int]$e.error -eq 0) {
+            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.errNone')) + '</div>')
+        } else {
+            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'diag.errCount' @([string]$e.critical, [string]$e.error))) + '</div>')
+            $heRows = New-Object System.Collections.ArrayList
+            foreach ($g in $e.groups) {
+                $when = ''
+                try { $when = ([datetime]$g.last).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+                $null = $heRows.Add(@([string]$g.source, [string]$g.id, [string]$g.count, $when, (Get-ErrorNote ([int]$g.id))))
+            }
+            Add-HtmlTable -Lines $html -Headers @((T 'col.provider'), 'ID', (T 'rep.colNo'), (T 'col.date'), (T 'rep.colNote')) -Rows $heRows
+        }
+    } else {
+        $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
+    }
 
     # Diagnostics
-    $null = $html.Add('<h2>Diagnostics</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.diagTitle')) + '</h2>')
     $diag = New-Object System.Collections.ArrayList
     foreach ($p in $policy) {
         $null = $diag.Add(@([string]$p.Name, [string]$p.Value, [string]$p.Meaning))
     }
     if ($wuInfo) {
-        $null = $diag.Add(@('Windows Update search', [string]$wuInfo['criteria'], 'Query used for the driver search.'))
-        if ($wuInfo['error']) { $null = $diag.Add(@('Windows Update message', [string]$wuInfo['error'], 'Last error reported by the search.')) }
+        $null = $diag.Add(@((T 'rep.diagWuSearch'), [string]$wuInfo['criteria'], (T 'rep.diagWuSearchWhy')))
+        if ($wuInfo['error']) { $null = $diag.Add(@((T 'rep.diagWuMsg'), [string]$wuInfo['error'], (T 'rep.diagWuMsgWhy'))) }
     }
-    $null = $diag.Add(@('Windows Update items seen', [string]$State['WuRawCount'], 'Everything the last search returned, before filtering to drivers.'))
-    $null = $diag.Add(@('Tool version', [string]$ScriptVersion, 'Version of the tool that wrote this report.'))
+    $null = $diag.Add(@((T 'rep.diagWuItems'), [string]$State['WuRawCount'], (T 'rep.diagWuItemsWhy')))
+    $null = $diag.Add(@((T 'rep.diagVersion'), [string]$ScriptVersion, (T 'rep.diagVersionWhy')))
     $up = $State['UpdateInfo']
     if ($up) {
-        $null = $diag.Add(@('Latest release on GitHub', [string]$up['latest'], 'Checked ' + [string]$up['checkedAt'] + ' (at most once a day).'))
+        $null = $diag.Add(@((T 'rep.diagLatest'), [string]$up['latest'], (T-Fmt 'rep.diagLatestWhy' @([string]$up['checkedAt']))))
     }
     $logPathText = [string]$script:LogPath
-    if (-not $logPathText) { $logPathText = '(no log file could be created)' }
-    $null = $diag.Add(@('Log file', $logPathText, 'Every run appends its steps, warnings and errors to this file.'))
-    Add-HtmlTable -Lines $html -Headers @('Item', 'Value', 'Meaning') -Rows $diag
+    if (-not $logPathText) { $logPathText = (T 'rep.noLog') }
+    $null = $diag.Add(@((T 'rep.diagLog'), $logPathText, (T 'rep.diagLogWhy')))
+    Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value'), (T 'rep.colMeaning')) -Rows $diag
 
     if ($script:Warnings.Count -gt 0) {
-        $null = $html.Add('<h2>Warnings during this run</h2><ul>')
+        $null = $html.Add('<h2>' + (Html-Text (T 'rep.warnTitle')) + '</h2><ul>')
         foreach ($w in $script:Warnings) { $null = $html.Add('<li>' + (Html-Text $w) + '</li>') }
         $null = $html.Add('</ul>')
     }
 
     # Limits
-    $null = $html.Add('<h2>What this tool does not do</h2>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.limitsTitle')) + '</h2>')
     $null = $html.Add('<ul>')
-    $null = $html.Add('<li>It does not download drivers from anywhere except Windows Update.</li>')
-    $null = $html.Add('<li>It does not update BIOS or firmware. That is done from the maker page linked above.</li>')
-    $null = $html.Add('<li>It does not install vendor graphics or chipset packages. Those are the vendor links above.</li>')
-    $null = $html.Add('<li>It does not restart the PC. It tells you when a restart is needed.</li>')
-    $null = $html.Add('<li>It does not put an old driver back for you. It copies the current drivers out first and the steps above say how to use that copy.</li>')
-    $null = $html.Add('<li>It cannot offer a driver that no vendor has published to Windows Update for this device.</li>')
-    $null = $html.Add('<li>It needs an internet connection to search Windows Update.</li>')
+    foreach ($lk in @('rep.limit1', 'rep.limit2', 'rep.limit3', 'rep.limit4', 'rep.limit5', 'rep.limit6', 'rep.limit7')) {
+        $null = $html.Add('<li>' + (Html-Text (T $lk)) + '</li>')
+    }
     $null = $html.Add('</ul>')
 
     # Log
-    $null = $html.Add('<h2>Run log</h2><pre>')
+    $null = $html.Add('<h2>' + (Html-Text (T 'rep.logTitle')) + '</h2><pre>')
     foreach ($line in $script:LogLines) { $null = $html.Add((Html-Text $line)) }
     $null = $html.Add('</pre>')
-    $null = $html.Add('<div class="small">Driver Tool ' + $ScriptVersion + ' &middot; report written ' + (Html-Text ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))) + '</div>')
+    $null = $html.Add('<div class="small">' + (T-Fmt 'rep.footer' @($ScriptVersion, (Html-Text ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss'))))) + '</div>')
     $null = $html.Add('</body></html>')
 
     $htmlPath = Join-Path $OutDir ('driver-report-' + $Stamp + '.html')
@@ -2392,6 +3306,7 @@ function Invoke-BuildExe {
 # Worker mode: background search / install, writes a JSON result file
 # =====================================================================
 if ($Mode -eq 'Worker') {
+    Initialize-Language
     Initialize-Log -Role ('worker-' + ([string]$WorkerTask).ToLowerInvariant())
     Log-Line ('worker start: task ' + [string]$WorkerTask)
     $payload = $null
@@ -2404,6 +3319,8 @@ if ($Mode -eq 'Worker') {
             $payload = Invoke-WorkerDeviceFix -PickPath $PickFile
         } elseif ($WorkerTask -eq 'UpdateCheck') {
             $payload = Invoke-WorkerUpdateCheck
+        } elseif ($WorkerTask -eq 'Health') {
+            $payload = Invoke-WorkerHealth
         } else {
             $payload = Invoke-WorkerSearch
         }
@@ -2588,6 +3505,9 @@ $S['OutDir'] = Get-OutDir
 $S['Stamp'] = $Stamp
 $S['Shown'] = 0
 $S['ScriptPath'] = Get-WorkerScript
+$S['Health'] = $null
+
+Initialize-Language
 
 Initialize-Log -Role 'gui' -Rotate
 Log-Line ('run start: version ' + $ScriptVersion + '; windows ' + [Environment]::OSVersion.Version.ToString() + '; powershell ' + $PSVersionTable.PSVersion.ToString() + '; admin ' + [string](Test-Admin) + '; pid ' + [string]$PID)
@@ -2662,7 +3582,7 @@ $lblTitle.AutoSize = $true
 $header.Controls.Add($lblTitle)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = 'Devices, drivers and fixes for this PC   ·   version ' + $ScriptVersion
+$lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion))
 $lblSub.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
 $lblSub.Location = New-Object System.Drawing.Point(70, 45)
 $lblSub.AutoSize = $true
@@ -2677,7 +3597,7 @@ $lblMachine.Size = New-Object System.Drawing.Size(350, 24)
 $header.Controls.Add($lblMachine)
 
 $lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = 'Starting...'
+$lblStatus.Text = (T 'status.starting')
 $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
 $lblStatus.Location = New-Object System.Drawing.Point(18, 90)
 $lblStatus.Size = New-Object System.Drawing.Size(600, 20)
@@ -2692,7 +3612,7 @@ $bar.Visible = $false
 $form.Controls.Add($bar)
 
 $btnScan = New-Object System.Windows.Forms.Button
-$btnScan.Text = 'Start scan'
+$btnScan.Text = (T 'btn.scan')
 $btnScan.Location = New-Object System.Drawing.Point(748, 88)
 $btnScan.Size = New-Object System.Drawing.Size(100, 28)
 $btnScan.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
@@ -2702,14 +3622,14 @@ $btnScan.FlatAppearance.BorderSize = 0
 $form.Controls.Add($btnScan)
 
 $btnStop = New-Object System.Windows.Forms.Button
-$btnStop.Text = 'Stop'
+$btnStop.Text = (T 'btn.stop')
 $btnStop.Location = New-Object System.Drawing.Point(858, 88)
 $btnStop.Size = New-Object System.Drawing.Size(90, 28)
 $btnStop.Enabled = $false
 $form.Controls.Add($btnStop)
 
 $grpUpdates = New-Object System.Windows.Forms.GroupBox
-$grpUpdates.Text = '  Driver updates available from Windows Update'
+$grpUpdates.Text = (T 'grp.updates')
 $grpUpdates.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
 $grpUpdates.Location = New-Object System.Drawing.Point(16, 126)
 $grpUpdates.Size = New-Object System.Drawing.Size(934, 206)
@@ -2726,14 +3646,14 @@ $lvUpdates.GridLines = $false
 $lvUpdates.HideSelection = $false
 $lvUpdates.HeaderStyle = 'Nonclickable'
 $null = $lvUpdates.Columns.Add('', 30)
-$null = $lvUpdates.Columns.Add('Update', 470)
-$null = $lvUpdates.Columns.Add('Version', 90)
-$null = $lvUpdates.Columns.Add('Size', 70)
-$null = $lvUpdates.Columns.Add('Device on this PC', 236)
+$null = $lvUpdates.Columns.Add((T 'col.update'), 470)
+$null = $lvUpdates.Columns.Add((T 'col.version'), 90)
+$null = $lvUpdates.Columns.Add((T 'col.size'), 70)
+$null = $lvUpdates.Columns.Add((T 'col.deviceOnPc'), 236)
 $grpUpdates.Controls.Add($lvUpdates)
 
 $btnInstall = New-Object System.Windows.Forms.Button
-$btnInstall.Text = 'Install selected'
+$btnInstall.Text = (T 'btn.install')
 $btnInstall.Location = New-Object System.Drawing.Point(14, 160)
 $btnInstall.Size = New-Object System.Drawing.Size(160, 28)
 $btnInstall.Enabled = $false
@@ -2744,28 +3664,28 @@ $btnInstall.FlatAppearance.BorderSize = 0
 $grpUpdates.Controls.Add($btnInstall)
 
 $btnAll = New-Object System.Windows.Forms.Button
-$btnAll.Text = 'Select all'
+$btnAll.Text = (T 'btn.selectAll')
 $btnAll.Location = New-Object System.Drawing.Point(182, 160)
 $btnAll.Size = New-Object System.Drawing.Size(100, 28)
 $btnAll.Enabled = $false
 $grpUpdates.Controls.Add($btnAll)
 
 $lblHint = New-Object System.Windows.Forms.Label
-$lblHint.Text = 'Nothing is installed until you tick an update, press Install, and confirm.'
+$lblHint.Text = (T 'hint.nothingInstalled')
 $lblHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
 $lblHint.Location = New-Object System.Drawing.Point(292, 166)
 $lblHint.AutoSize = $true
 $grpUpdates.Controls.Add($lblHint)
 
 $grpDevices = New-Object System.Windows.Forms.GroupBox
-$grpDevices.Text = '  Devices on this computer'
+$grpDevices.Text = (T 'grp.devices')
 $grpDevices.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
 $grpDevices.Location = New-Object System.Drawing.Point(16, 342)
 $grpDevices.Size = New-Object System.Drawing.Size(934, 300)
 $form.Controls.Add($grpDevices)
 
 $lblFilter = New-Object System.Windows.Forms.Label
-$lblFilter.Text = 'Show:'
+$lblFilter.Text = (T 'lbl.show')
 $lblFilter.Location = New-Object System.Drawing.Point(14, 24)
 $lblFilter.AutoSize = $true
 $grpDevices.Controls.Add($lblFilter)
@@ -2774,9 +3694,9 @@ $cmbFilter = New-Object System.Windows.Forms.ComboBox
 $cmbFilter.Location = New-Object System.Drawing.Point(58, 20)
 $cmbFilter.Size = New-Object System.Drawing.Size(230, 22)
 $cmbFilter.DropDownStyle = 'DropDownList'
-$null = $cmbFilter.Items.Add('All devices')
-$null = $cmbFilter.Items.Add('Only devices with an update')
-$null = $cmbFilter.Items.Add('Only devices with a problem')
+$null = $cmbFilter.Items.Add((T 'filter.all'))
+$null = $cmbFilter.Items.Add((T 'filter.updates'))
+$null = $cmbFilter.Items.Add((T 'filter.problems'))
 $cmbFilter.SelectedIndex = 0
 $grpDevices.Controls.Add($cmbFilter)
 
@@ -2789,22 +3709,22 @@ $lvDevices.GridLines = $false
 $lvDevices.MultiSelect = $false
 $lvDevices.HideSelection = $false
 $lvDevices.HeaderStyle = 'Nonclickable'
-$null = $lvDevices.Columns.Add('Device', 300)
-$null = $lvDevices.Columns.Add('Class', 110)
-$null = $lvDevices.Columns.Add('Status', 80)
-$null = $lvDevices.Columns.Add('Driver version', 110)
-$null = $lvDevices.Columns.Add('Date', 90)
-$null = $lvDevices.Columns.Add('Provider', 206)
+$null = $lvDevices.Columns.Add((T 'col.device'), 300)
+$null = $lvDevices.Columns.Add((T 'col.class'), 110)
+$null = $lvDevices.Columns.Add((T 'col.status'), 80)
+$null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
+$null = $lvDevices.Columns.Add((T 'col.date'), 90)
+$null = $lvDevices.Columns.Add((T 'col.provider'), 206)
 $grpDevices.Controls.Add($lvDevices)
 
 $btnFixAll = New-Object System.Windows.Forms.Button
-$btnFixAll.Text = 'Fix all safe'
+$btnFixAll.Text = (T 'btn.fixAll')
 $btnFixAll.Location = New-Object System.Drawing.Point(300, 17)
 $btnFixAll.Size = New-Object System.Drawing.Size(110, 26)
 $grpDevices.Controls.Add($btnFixAll)
 
 $lblDevHint = New-Object System.Windows.Forms.Label
-$lblDevHint.Text = 'Right-click a device: fix it, or open its driver page'
+$lblDevHint.Text = (T 'hint.rightClick')
 $lblDevHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
 $lblDevHint.Location = New-Object System.Drawing.Point(422, 22)
 $lblDevHint.AutoSize = $true
@@ -2812,18 +3732,18 @@ $grpDevices.Controls.Add($lblDevHint)
 
 $menuDev = New-Object System.Windows.Forms.ContextMenuStrip
 $miFix = New-Object System.Windows.Forms.ToolStripMenuItem
-$miFix.Text = 'Fix this device...'
+$miFix.Text = (T 'menu.fix')
 $null = $menuDev.Items.Add($miFix)
 $miPage = New-Object System.Windows.Forms.ToolStripMenuItem
-$miPage.Text = 'Open the official driver page'
+$miPage.Text = (T 'menu.page')
 $null = $menuDev.Items.Add($miPage)
 $miCopy = New-Object System.Windows.Forms.ToolStripMenuItem
-$miCopy.Text = 'Copy device name and hardware id'
+$miCopy.Text = (T 'menu.copy')
 $null = $menuDev.Items.Add($miCopy)
 $lvDevices.ContextMenuStrip = $menuDev
 
 $btnBackup = New-Object System.Windows.Forms.Button
-$btnBackup.Text = 'Back up drivers'
+$btnBackup.Text = (T 'btn.backup')
 $btnBackup.Location = New-Object System.Drawing.Point(738, 17)
 $btnBackup.Size = New-Object System.Drawing.Size(158, 26)
 $grpDevices.Controls.Add($btnBackup)
@@ -2832,26 +3752,40 @@ $lblSummary = New-Object System.Windows.Forms.Label
 $lblSummary.Text = ''
 $lblSummary.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
 $lblSummary.Location = New-Object System.Drawing.Point(18, 658)
-$lblSummary.Size = New-Object System.Drawing.Size(582, 20)
+$lblSummary.Size = New-Object System.Drawing.Size(372, 20)
 $form.Controls.Add($lblSummary)
 
 $btnLog = New-Object System.Windows.Forms.Button
-$btnLog.Text = 'View log'
-$btnLog.Location = New-Object System.Drawing.Point(608, 652)
-$btnLog.Size = New-Object System.Drawing.Size(108, 28)
+$btnLog.Text = (T 'btn.log')
+$btnLog.Location = New-Object System.Drawing.Point(506, 652)
+$btnLog.Size = New-Object System.Drawing.Size(100, 28)
 $form.Controls.Add($btnLog)
 
 $btnReport = New-Object System.Windows.Forms.Button
-$btnReport.Text = 'Open report'
-$btnReport.Location = New-Object System.Drawing.Point(724, 652)
-$btnReport.Size = New-Object System.Drawing.Size(108, 28)
+$btnReport.Text = (T 'btn.report')
+$btnReport.Location = New-Object System.Drawing.Point(614, 652)
+$btnReport.Size = New-Object System.Drawing.Size(100, 28)
 $form.Controls.Add($btnReport)
 
 $btnClose = New-Object System.Windows.Forms.Button
-$btnClose.Text = 'Close'
-$btnClose.Location = New-Object System.Drawing.Point(840, 652)
-$btnClose.Size = New-Object System.Drawing.Size(108, 28)
+$btnClose.Text = (T 'btn.close')
+$btnClose.Location = New-Object System.Drawing.Point(722, 652)
+$btnClose.Size = New-Object System.Drawing.Size(100, 28)
 $form.Controls.Add($btnClose)
+
+$btnHealth = New-Object System.Windows.Forms.Button
+$btnHealth.Text = (T 'diag.title')
+$btnHealth.Location = New-Object System.Drawing.Point(398, 652)
+$btnHealth.Size = New-Object System.Drawing.Size(100, 28)
+$btnHealth.Add_Click({ try { Show-Health } catch { } })
+$form.Controls.Add($btnHealth)
+
+$btnSettings = New-Object System.Windows.Forms.Button
+$btnSettings.Text = (T 'btn.settings')
+$btnSettings.Location = New-Object System.Drawing.Point(830, 652)
+$btnSettings.Size = New-Object System.Drawing.Size(118, 28)
+$btnSettings.Add_Click({ try { Show-Settings } catch { } })
+$form.Controls.Add($btnSettings)
 
 $lblUpdate = New-Object System.Windows.Forms.Label
 $lblUpdate.Text = ''
@@ -2862,13 +3796,253 @@ $lblUpdate.Visible = $false
 $form.Controls.Add($lblUpdate)
 
 $btnDownload = New-Object System.Windows.Forms.Button
-$btnDownload.Text = 'Download update'
+$btnDownload.Text = (T 'btn.download')
 $btnDownload.Location = New-Object System.Drawing.Point(758, 688)
 $btnDownload.Size = New-Object System.Drawing.Size(190, 28)
 $btnDownload.Visible = $false
 $form.Controls.Add($btnDownload)
 
 # ------------------------------------------------------------------ ui helpers
+
+function Apply-Language {
+    # Re-reads every visible label from the table. Called at startup and again
+    # the moment the language is changed, so the two never mix.
+    try { $lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion)) } catch { }
+    try { $btnScan.Text = (T 'btn.scan') } catch { }
+    try { $btnStop.Text = (T 'btn.stop') } catch { }
+    try { $grpUpdates.Text = (T 'grp.updates') } catch { }
+    try {
+        $lvUpdates.Columns[1].Text = (T 'col.update')
+        $lvUpdates.Columns[2].Text = (T 'col.version')
+        $lvUpdates.Columns[3].Text = (T 'col.size')
+        $lvUpdates.Columns[4].Text = (T 'col.deviceOnPc')
+    } catch { }
+    try { $btnInstall.Text = (T 'btn.install') } catch { }
+    try {
+        $anyUnchecked = $false
+        foreach ($it in $lvUpdates.Items) { if (-not $it.Checked) { $anyUnchecked = $true; break } }
+        if ($lvUpdates.Items.Count -gt 0 -and -not $anyUnchecked) { $btnAll.Text = (T 'btn.clearAll') }
+        else { $btnAll.Text = (T 'btn.selectAll') }
+    } catch { }
+    try { $lblHint.Text = (T 'hint.nothingInstalled') } catch { }
+    try { $grpDevices.Text = (T 'grp.devices') } catch { }
+    try { $lblFilter.Text = (T 'lbl.show') } catch { }
+    try {
+        $idx = $cmbFilter.SelectedIndex
+        $cmbFilter.Items.Clear()
+        $null = $cmbFilter.Items.Add((T 'filter.all'))
+        $null = $cmbFilter.Items.Add((T 'filter.updates'))
+        $null = $cmbFilter.Items.Add((T 'filter.problems'))
+        if ($idx -lt 0) { $idx = 0 }
+        $cmbFilter.SelectedIndex = $idx
+    } catch { }
+    try {
+        $lvDevices.Columns[0].Text = (T 'col.device')
+        $lvDevices.Columns[1].Text = (T 'col.class')
+        $lvDevices.Columns[2].Text = (T 'col.status')
+        $lvDevices.Columns[3].Text = (T 'col.drvVersion')
+        $lvDevices.Columns[4].Text = (T 'col.date')
+        $lvDevices.Columns[5].Text = (T 'col.provider')
+    } catch { }
+    try { $btnFixAll.Text = (T 'btn.fixAll') } catch { }
+    try { $lblDevHint.Text = (T 'hint.rightClick') } catch { }
+    try { $miFix.Text = (T 'menu.fix') } catch { }
+    try { $miPage.Text = (T 'menu.page') } catch { }
+    try { $miCopy.Text = (T 'menu.copy') } catch { }
+    try { $btnBackup.Text = (T 'btn.backup') } catch { }
+    try { $btnLog.Text = (T 'btn.log') } catch { }
+    try { $btnReport.Text = (T 'btn.report') } catch { }
+    try { $btnClose.Text = (T 'btn.close') } catch { }
+    try { $btnSettings.Text = (T 'btn.settings') } catch { }
+    try { $btnDownload.Text = (T 'btn.download') } catch { }
+    try { $btnHealth.Text = (T 'diag.title') } catch { }
+    try {
+        if ($S['Devices'].Count -gt 0) { Fill-DeviceList }
+    } catch { }
+    try {
+        if (-not $S['Busy']) {
+            if ($S['Devices'].Count -gt 0) { Set-Ready (T-Fmt 'status.devicesFound' @([string]$S['Devices'].Count)) }
+            else { Set-Ready (T 'status.starting') }
+        }
+    } catch { }
+}
+
+
+function Show-Health {
+    if ($S['Busy']) {
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        return
+    }
+    $hf = New-Object System.Windows.Forms.Form
+    $hf.Text = (T 'diag.title')
+    $hf.ClientSize = New-Object System.Drawing.Size(780, 560)
+    $hf.StartPosition = 'CenterParent'
+    $hf.MinimizeBox = $false
+    $hf.ShowInTaskbar = $false
+    $hf.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $hf.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
+
+    $hBox = New-Object System.Windows.Forms.TextBox
+    $hBox.Multiline = $true
+    $hBox.ReadOnly = $true
+    $hBox.ScrollBars = 'Vertical'
+    $hBox.WordWrap = $false
+    $hBox.Location = New-Object System.Drawing.Point(14, 14)
+    $hBox.Size = New-Object System.Drawing.Size(752, 486)
+    $hBox.BackColor = [System.Drawing.Color]::White
+    $hBox.Font = New-Object System.Drawing.Font('Consolas', 9)
+    $hBox.Text = (T 'diag.working')
+    $hf.Controls.Add($hBox)
+
+    $hRun = New-Object System.Windows.Forms.Button
+    $hRun.Text = (T 'diag.run')
+    $hRun.Location = New-Object System.Drawing.Point(14, 512)
+    $hRun.Size = New-Object System.Drawing.Size(130, 32)
+    $hRun.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+    $hRun.ForeColor = [System.Drawing.Color]::White
+    $hRun.FlatStyle = 'Flat'
+    $hRun.FlatAppearance.BorderSize = 0
+    $hf.Controls.Add($hRun)
+
+    $hReport = New-Object System.Windows.Forms.Button
+    $hReport.Text = (T 'btn.report')
+    $hReport.Location = New-Object System.Drawing.Point(532, 512)
+    $hReport.Size = New-Object System.Drawing.Size(120, 32)
+    $hf.Controls.Add($hReport)
+
+    $hClose = New-Object System.Windows.Forms.Button
+    $hClose.Text = (T 'btn.close')
+    $hClose.Location = New-Object System.Drawing.Point(660, 512)
+    $hClose.Size = New-Object System.Drawing.Size(106, 32)
+    $hf.Controls.Add($hClose)
+
+    $hRunCheck = {
+        $hBox.Text = (T 'diag.working')
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+        $data = $null
+        try {
+            $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
+            $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath ''
+            if (-not $ok) {
+                $hBox.Text = (T 'diag.failed')
+                return
+            }
+            $proc = $S['WorkerProc']
+            $wait = $null
+            if ($null -ne $proc) { try { $wait = $proc.WaitForExit(120000) } catch { $wait = $null } }
+            if ($null -eq $proc) {
+                $deadline = (Get-Date).AddSeconds(120)
+                while ((Get-Date) -lt $deadline) {
+                    if (Test-Path -LiteralPath $out) { break }
+                    try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+                    Start-Sleep -Milliseconds 200
+                }
+            }
+            if (Test-Path -LiteralPath $out) {
+                $raw = ''
+                try { $raw = [System.IO.File]::ReadAllText($out) } catch { $raw = '' }
+                if ($raw) { try { $data = ($raw | ConvertFrom-Json) } catch { $data = $null } }
+                try { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue } catch { }
+            }
+            $S['Health'] = $null
+            if ($null -ne $data) {
+                try { if ($data.health) { $S['Health'] = $data.health } } catch { }
+            }
+            $lines = Format-HealthText $S['Health']
+            $hBox.Text = ($lines -join "`r`n")
+            Log-Line 'health check: finished'
+        } catch {
+            $hBox.Text = (T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message
+            Log-Line ('health check failed: ' + $_.Exception.Message)
+        }
+    }
+
+    $hRun.Add_Click({ try { & $hRunCheck } catch { } })
+    $hReport.Add_Click({
+        try {
+            $path = Write-Reports -State $S -OutDir $S['OutDir'] -Stamp $S['Stamp'] -OpenReport
+            if ($path) { Set-Status (T-Fmt 'status.report' @($path)) }
+        } catch { }
+    })
+    $hClose.Add_Click({ try { $hf.Close() } catch { } })
+
+    $hf.Add_Shown({ try { & $hRunCheck } catch { } })
+    try { $null = $hf.ShowDialog($form) } catch { }
+    try { $hf.Dispose() } catch { }
+}
+
+function Show-Settings {
+    $dlg = New-Object System.Windows.Forms.Form
+    $dlg.Text = (T 'dlg.settings.title')
+    $dlg.ClientSize = New-Object System.Drawing.Size(430, 196)
+    $dlg.StartPosition = 'CenterParent'
+    $dlg.FormBorderStyle = 'FixedDialog'
+    $dlg.MaximizeBox = $false
+    $dlg.MinimizeBox = $false
+    $dlg.ShowInTaskbar = $false
+    $dlg.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $dlg.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
+
+    $lLang = New-Object System.Windows.Forms.Label
+    $lLang.Text = (T 'dlg.settings.language')
+    $lLang.Location = New-Object System.Drawing.Point(18, 22)
+    $lLang.AutoSize = $true
+    $dlg.Controls.Add($lLang)
+
+    $cLang = New-Object System.Windows.Forms.ComboBox
+    $cLang.Location = New-Object System.Drawing.Point(120, 18)
+    $cLang.Size = New-Object System.Drawing.Size(220, 22)
+    $cLang.DropDownStyle = 'DropDownList'
+    $null = $cLang.Items.Add('English')
+    $null = $cLang.Items.Add('العربية')
+    if (Test-ArabicMode) { $cLang.SelectedIndex = 1 } else { $cLang.SelectedIndex = 0 }
+    $dlg.Controls.Add($cLang)
+
+    $lNote = New-Object System.Windows.Forms.Label
+    $lNote.Text = (T 'dlg.settings.languageNote')
+    $lNote.Location = New-Object System.Drawing.Point(18, 54)
+    $lNote.Size = New-Object System.Drawing.Size(396, 62)
+    $lNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $dlg.Controls.Add($lNote)
+
+    $bSave = New-Object System.Windows.Forms.Button
+    $bSave.Text = (T 'dlg.settings.save')
+    $bSave.Location = New-Object System.Drawing.Point(216, 140)
+    $bSave.Size = New-Object System.Drawing.Size(94, 30)
+    $bSave.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+    $bSave.ForeColor = [System.Drawing.Color]::White
+    $bSave.FlatStyle = 'Flat'
+    $bSave.FlatAppearance.BorderSize = 0
+    $dlg.Controls.Add($bSave)
+
+    $bCancel = New-Object System.Windows.Forms.Button
+    $bCancel.Text = (T 'dlg.settings.cancel')
+    $bCancel.Location = New-Object System.Drawing.Point(318, 140)
+    $bCancel.Size = New-Object System.Drawing.Size(94, 30)
+    $dlg.Controls.Add($bCancel)
+
+    $bSave.Add_Click({
+        try {
+            $want = 'en'
+            if ($cLang.SelectedIndex -eq 1) { $want = 'ar' }
+            $script:Lang = $want
+            $saved = Set-Setting 'language' $want
+            Log-Line ('settings: language ' + $want + ', saved=' + [string]$saved)
+            Apply-Language
+            $dlg.Text = (T 'dlg.settings.title')
+            if (-not $saved) {
+                try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.saveFailed'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+            }
+            $dlg.Close()
+        } catch { }
+    })
+
+    $bCancel.Add_Click({ try { $dlg.Close() } catch { } })
+
+    try { $null = $dlg.ShowDialog($form) } catch { }
+    try { $dlg.Dispose() } catch { }
+}
+
 function Set-Status {
     param([string]$Text)
     try { $lblStatus.Text = $Text } catch { }
@@ -2948,8 +4122,8 @@ function Find-DeviceForUpdate {
 function Fill-DeviceList {
     if ($null -eq $S['Devices']) { return }
 
-    $mode = 'All devices'
-    try { if ($cmbFilter.SelectedItem) { $mode = [string]$cmbFilter.SelectedItem } } catch { }
+    $modeIdx = 0
+    try { $modeIdx = [int]$cmbFilter.SelectedIndex } catch { $modeIdx = 0 }
 
     $withUpdate = @{}
     foreach ($u in $S['Updates']) {
@@ -2962,11 +4136,11 @@ function Fill-DeviceList {
 
     foreach ($d in $S['Devices']) {
         $show = $true
-        if ($mode -eq 'Only devices with an update') {
+        if ($modeIdx -eq 1) {
             $show = $false
             if ($withUpdate.ContainsKey([string]$d.Name)) { $show = $true }
         }
-        if ($mode -eq 'Only devices with a problem') {
+        if ($modeIdx -eq 2) {
             $show = $false
             if ($d.Status -and $d.Status -ne 'OK') { $show = $true }
         }
@@ -3079,11 +4253,11 @@ function On-Tick {
                 $S['WorkerOut'] = ''
                 Log-Line ('worker timeout: ' + $kindNow + ' after ' + [string][int]$secs + ' seconds')
                 if ($kindNow -eq 'Backup') {
-                    Set-Ready 'The backup took too long and was stopped. Nothing was installed.'
+                    Set-Ready (T 'status.timeoutBackup')
                 } elseif ($kindNow -eq 'Install') {
-                    Set-Ready 'The install took too long to answer. Open the report to see how far it got.'
+                    Set-Ready (T 'status.timeoutInstall')
                 } else {
-                    Set-Ready 'The task took too long and was stopped. Check the internet connection and press Scan again.'
+                    Set-Ready (T 'status.timeoutTask')
                 }
             }
             return
@@ -3102,7 +4276,7 @@ function On-Tick {
         $S['WorkerOut'] = ''
 
         if ($null -eq $data) {
-            Set-Ready 'The result could not be read.'
+            Set-Ready (T 'status.resultUnreadable')
             return
         }
 
@@ -3112,7 +4286,7 @@ function On-Tick {
     } catch {
         try { $S['Timer'].Stop() } catch { }
         $S['WorkerOut'] = ''
-        Set-Ready ('Problem while reading the result: ' + $_.Exception.Message)
+        Set-Ready (T-Fmt 'status.problemReading' @($_.Exception.Message))
     }
 }
 
@@ -3190,17 +4364,17 @@ function Apply-SearchResult {
     Fill-DeviceList
 
     if ($n -gt 0) {
-        $btnAll.Text = 'Select all'
-        Set-Ready ([string]$n + ' driver update(s) available. Nothing is installed until you tick one and press Install.')
+        $btnAll.Text = (T 'btn.selectAll')
+        Set-Ready (T-Fmt 'status.updatesAvailable' @([string]$n))
         $lblSummary.Text = [string]$n + ' update(s) available from Windows Update.'
     } elseif ([bool]$Data.ok) {
-        Set-Ready 'Windows Update has no newer driver for this PC right now.'
-        $lblSummary.Text = 'No driver updates from Windows Update. Graphics, chipset and BIOS drivers come from the vendor - open the report for the links.'
+        Set-Ready (T 'status.noUpdates')
+        $lblSummary.Text = (T 'status.noUpdatesLong')
     } else {
         $msg = 'Windows Update could not be searched.'
         if ($Data.error) { $msg = $msg + ' ' + [string]$Data.error }
         Set-Ready $msg
-        $lblSummary.Text = 'Windows Update search failed.'
+        $lblSummary.Text = (T 'status.wuFailedSummary')
     }
 }
 
@@ -3222,29 +4396,29 @@ function Apply-InstallResult {
         if ($b) { $reason = [string]$b.error }
         if (-not $reason) { $reason = [string]$Data.error }
         if (-not $reason) { $reason = 'The backup did not finish.' }
-        Set-Ready 'Nothing was installed: the driver backup did not work.'
+        Set-Ready (T 'dlg.nothingInstalled')
         $ask = 'Nothing was installed. The PC is exactly as it was.' + "`r`n`r`n" + 'The backup did not work: ' + $reason + "`r`n`r`n" + 'Install the selected updates anyway, without a backup?'
         $ans = 'No'
-        try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, 'Backup failed', 'YesNo', 'Warning', 'No')).ToString() } catch { $ans = 'No' }
+        try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, (T 'dlg.backupBlocked.title'), 'YesNo', 'Warning', 'No')).ToString() } catch { $ans = 'No' }
         if ($ans -ne 'Yes') { return }
 
         $pickPath = [string]$S['PickPath']
         $titles = @()
         foreach ($it in $lvUpdates.Items) { if ($it.Checked) { $titles = $titles + [string]$it.Tag.Title } }
         if ($titles.Count -eq 0 -or -not $pickPath) {
-            Set-Ready 'The selection was lost. Tick the updates again and press Install selected.'
+            Set-Ready (T 'dlg.selectionLost')
             return
         }
         try {
             $json = @{ titles = $titles; skipBackup = $true } | ConvertTo-Json -Depth 4
             [System.IO.File]::WriteAllText($pickPath, $json, (New-Object System.Text.UTF8Encoding($false)))
         } catch {
-            Show-Error 'Could not prepare the install.' $_
+            Show-Error (T 'status.prepareFail') $_
             return
         }
 
         $S['Mode'] = 'Install'
-        Set-Working 'Installing without a backup, as you chose.'
+        Set-Working (T 'status.installingNoBk')
         $out = Join-Path $env:TEMP ('drivertool-install-' + [guid]::NewGuid().ToString('N') + '.json')
         $S['WorkerOut'] = $out
         $S['WorkerKind'] = 'Install'
@@ -3252,7 +4426,7 @@ function Apply-InstallResult {
         if (Test-Admin) { $needElevation = $false }
         Log-Line 'install: retrying without a backup'
         $ok = Start-WorkerProcess -Task 'Install' -OutPath $out -PicksPath $pickPath -Elevated:$needElevation
-        if (-not $ok) { Set-Ready 'The install did not start.' } else { Start-Timer }
+        if (-not $ok) { Set-Ready (T 'status.installNotStart') } else { Start-Timer }
         return
     }
 
@@ -3294,22 +4468,22 @@ function Apply-InstallResult {
     }
 
     foreach ($it in $lvUpdates.Items) { $it.Checked = $false }
-    $btnAll.Text = 'Select all'
+    $btnAll.Text = (T 'btn.selectAll')
     Update-InstallButton
 
-    $sum = 'Installed ' + [string]$okCount + ' of ' + [string]$results.Count + '.'
-    if ($failCount -gt 0) { $sum = $sum + ' ' + [string]$failCount + ' did not install.' }
-    if ($S['Changes'].Count -gt 0) { $sum = $sum + ' ' + [string]$S['Changes'].Count + ' device(s) changed.' }
-    if ($reboot) { $sum = $sum + ' Restart the PC to finish.' }
+    $sum = (T-Fmt 'dlg.done.installed' @([string]$okCount, [string]$results.Count))
+    if ($failCount -gt 0) { $sum = $sum + ' ' + (T-Fmt 'dlg.done.failed' @([string]$failCount)) }
+    if ($S['Changes'].Count -gt 0) { $sum = $sum + ' ' + (T-Fmt 'dlg.done.changed' @([string]$S['Changes'].Count)) }
+    if ($reboot) { $sum = $sum + ' ' + (T 'dlg.done.restart') }
     Set-Ready $sum
     $lblSummary.Text = $sum
 
     $body = $sum + "`r`n`r`n"
-    if ($Data.error) { $body = $body + 'Message: ' + [string]$Data.error + "`r`n`r`n" }
-    if ($path) { $body = $body + 'Full report: ' + $path }
-    if ($b -and [bool]$b.ok) { $body = $body + "`r`n" + 'Backup of the old drivers: ' + [string]$b.folder }
+    if ($Data.error) { $body = $body + (T-Fmt 'dlg.message' @([string]$Data.error)) + "`r`n`r`n" }
+    if ($path) { $body = $body + (T-Fmt 'dlg.done.report' @($path)) }
+    if ($b -and [bool]$b.ok) { $body = $body + "`r`n" + (T-Fmt 'dlg.done.backup' @([string]$b.folder)) }
 
-    try { [System.Windows.Forms.MessageBox]::Show($body, 'Done', 'OK', 'Information') | Out-Null } catch { }
+    try { [System.Windows.Forms.MessageBox]::Show($body, (T 'dlg.done.title'), 'OK', 'Information') | Out-Null } catch { }
     if ($path) { try { Start-Process -FilePath $path | Out-Null } catch { } }
 }
 
@@ -3326,20 +4500,20 @@ function Apply-BackupResult {
         $files = [string]$b.files
         $size = Get-SizeText $b.size
         $folder = [string]$b.folder
-        Set-Ready ('Driver backup: ' + $folder)
-        $body = 'Backup done.' + "`r`n`r`n" + $files + ' driver package(s), ' + $size + '.' + "`r`n" + $folder + "`r`n`r`n" + 'Restore point: ' + [string]$b.restorePoint + "`r`n`r`n" + 'Open the folder?'
+        Set-Ready (T-Fmt 'status.backupDone' @($folder))
+        $body = T-Fmt 'dlg.backupDone.body' @($files, $size, $folder, [string]$b.restorePoint)
         $ans = 'No'
-        try { $ans = ([System.Windows.Forms.MessageBox]::Show($body, 'Backup', 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
+        try { $ans = ([System.Windows.Forms.MessageBox]::Show($body, (T 'dlg.backupDone.title'), 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
         if ($ans -eq 'Yes') {
             try { Start-Process -FilePath $folder | Out-Null } catch { }
         }
     } else {
-        $reason = 'The backup did not finish.'
+        $reason = (T 'status.noFinish')
         if ($b) { if ($b.error) { $reason = [string]$b.error } }
         if (-not $reason) { $reason = [string]$Data.error }
-        if (-not $reason) { $reason = 'No reason was reported.' }
-        Set-Ready 'The driver backup did not work.'
-        try { [System.Windows.Forms.MessageBox]::Show(('The driver backup did not work.' + "`r`n`r`n" + $reason), 'Backup', 'OK', 'Error') | Out-Null } catch { }
+        if (-not $reason) { $reason = (T 'status.noReason') }
+        Set-Ready (T 'status.backupFailed')
+        try { [System.Windows.Forms.MessageBox]::Show((T-Fmt 'dlg.backupFailed.body' @($reason)), (T 'dlg.backupFailed.title'), 'OK', 'Error') | Out-Null } catch { }
     }
 }
 
@@ -3365,9 +4539,9 @@ function Stop-Scan {
 
     Log-Line ('scan: stopped by the user, process killed=' + [string]$killed)
     if ($killed) {
-        Set-Ready 'Stopped. The Windows Update search was cancelled, nothing was changed.'
+        Set-Ready (T 'status.scanStopped')
     } else {
-        Set-Ready 'Stopped. Nothing was changed.'
+        Set-Ready (T 'status.stopped')
     }
 }
 
@@ -3378,14 +4552,14 @@ function Start-Search {
         return
     }
     Log-Line 'search: asking Windows Update for driver updates'
-    Set-Working 'Asking Windows Update for driver updates. This can take up to two minutes.'
+    Set-Working (T 'status.scanning')
     $btnStop.Enabled = $true
     $out = Join-Path $env:TEMP ('drivertool-search-' + [guid]::NewGuid().ToString('N') + '.json')
     $S['WorkerOut'] = $out
     $S['WorkerKind'] = 'Search'
     $ok = Start-WorkerProcess -Task 'Search' -OutPath $out -PicksPath ''
     if (-not $ok) {
-        Set-Ready 'The scan could not start.'
+        Set-Ready (T 'status.scanNotStart')
         return
     }
     Start-Timer
@@ -3404,16 +4578,16 @@ function Start-Install {
     }
 
     if ($picked.Count -eq 0) {
-        try { [System.Windows.Forms.MessageBox]::Show('Tick at least one update first.', 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickFirst'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
         return
     }
 
     $list = ''
     foreach ($p in $picked) { $list = $list + '   - ' + [string]$p.Title + "`r`n" }
 
-    $msg = 'Install these ' + [string]$picked.Count + ' driver update(s)?' + "`r`n`r`n" + $list + "`r`nFirst the tool copies the drivers that are on this PC now to a folder on the Desktop (Driver Backups). If that copy fails, nothing is installed." + "`r`n`r`nWindows may ask to restart afterwards. Nothing else on the PC is touched." + "`r`n"
+    $msg = (T-Fmt 'dlg.confirmInstall.body' @([string]$picked.Count, $list)) + "`r`n"
     $ans = 'No'
-    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, 'Confirm install', 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.confirmInstall.title'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
     if ($ans -ne 'Yes') { return }
 
     $titles = @()
@@ -3425,7 +4599,7 @@ function Start-Install {
         [System.IO.File]::WriteAllText($pickPath, $json, (New-Object System.Text.UTF8Encoding($false)))
         $S['PickPath'] = $pickPath
     } catch {
-        Show-Error 'Could not prepare the install.' $_
+        Show-Error (T 'status.prepareFail') $_
         return
     }
 
@@ -3437,7 +4611,7 @@ function Start-Install {
     $S['Changes'] = New-Object System.Collections.ArrayList
     $S['Mode'] = 'Install'
 
-    Set-Working ('Copying the current drivers to a backup folder first, then installing ' + [string]$picked.Count + ' update(s). This can take a few minutes.')
+    Set-Working (T-Fmt 'status.installing' @([string]$picked.Count))
     $out = Join-Path $env:TEMP ('drivertool-install-' + [guid]::NewGuid().ToString('N') + '.json')
     $S['WorkerOut'] = $out
     $S['WorkerKind'] = 'Install'
@@ -3449,7 +4623,7 @@ function Start-Install {
 
     $ok = Start-WorkerProcess -Task 'Install' -OutPath $out -PicksPath $pickPath -Elevated:$needElevation
     if (-not $ok) {
-        Set-Ready 'The install did not start. If Windows asked for permission and it was refused, nothing was installed.'
+        Set-Ready (T 'status.installNoPerm')
         return
     }
     Start-Timer
@@ -3461,7 +4635,7 @@ function Start-Backup {
         Set-Ready 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'
         return
     }
-    Set-Working 'Copying the drivers that are on this PC now. Windows may ask for permission.'
+    Set-Working (T 'status.backupWorking')
     Log-Line 'backup: asked for from the window'
     $out = Join-Path $env:TEMP ('drivertool-backup-' + [guid]::NewGuid().ToString('N') + '.json')
     $S['WorkerOut'] = $out
@@ -3470,7 +4644,7 @@ function Start-Backup {
     if (Test-Admin) { $needElevation = $false }
     $ok = Start-WorkerProcess -Task 'Backup' -OutPath $out -PicksPath '' -Elevated:$needElevation
     if (-not $ok) {
-        Set-Ready 'The backup did not start.'
+        Set-Ready (T 'status.backupNotStart')
         return
     }
     Start-Timer
@@ -3478,7 +4652,7 @@ function Start-Backup {
 
 function On-Shown {
     try {
-        Set-Working 'Reading devices...'
+        Set-Working (T 'status.readingDevices')
         $S['Sys'] = Get-SystemFacts
         $machine = ([string]$S['Sys'].Maker + ' ' + [string]$S['Sys'].ModelExact).Trim()
         if (-not $machine) { $machine = [string]$env:COMPUTERNAME }
@@ -3495,21 +4669,15 @@ function On-Shown {
             }
         }
         $S['Busy'] = $false
-        $lblSummary.Text = 'Not scanned yet. Press Start scan to ask Windows Update.'
-        Set-Ready ([string]$S['Devices'].Count + ' devices found. Press Start scan when you want the Windows Update check.')
+        $lblSummary.Text = (T 'status.notScanned')
+        Set-Ready (T-Fmt 'status.devicesFound' @([string]$S['Devices'].Count))
     } catch {
         Show-Error 'Could not read the devices on this PC.' $_
     }
 }
 
 function Get-UpdateCachePath {
-    $dir = ''
-    try { $dir = Join-Path ([string]$env:LOCALAPPDATA) 'DriverTool' } catch { $dir = '' }
-    if (-not $dir) { return '' }
-    try {
-        if (-not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop }
-    } catch { return '' }
-    return (Join-Path $dir 'update-check.json')
+    return (Join-Path (Get-DataDir) 'update-check.json')
 }
 
 function Read-UpdateCache {
@@ -3558,7 +4726,7 @@ function Apply-UpdateInfo {
     Log-Line ('update: this is ' + $ScriptVersion + ', GitHub has ' + $latest + ', newer=' + [string]$newer)
 
     if ($newer) {
-        $lblUpdate.Text = 'Version ' + $latest + ' is on GitHub. The download is checked against the release checksums.txt.'
+        $lblUpdate.Text = (T-Fmt 'status.updateFound' @($latest))
         $lblUpdate.Visible = $true
         $btnDownload.Visible = $true
     } else {
@@ -3648,7 +4816,7 @@ function Start-UpdateDownload {
     $zipUrl = [string]$info['zipUrl']
     $sumsUrl = [string]$info['sumsUrl']
     if (-not $zipUrl -or -not $sumsUrl) {
-        try { [System.Windows.Forms.MessageBox]::Show('That release does not publish both the zip and checksums.txt, so nothing was downloaded.', 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.noSums.body'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
         return
     }
 
@@ -3661,7 +4829,7 @@ function Start-UpdateDownload {
     $zipPath = Join-Path $dir $name
     $sumsPath = Join-Path $dir 'checksums.txt'
 
-    Set-Status 'Downloading the update...'
+    Set-Status (T 'status.updateDownloading')
     try { [System.Windows.Forms.Application]::DoEvents() } catch { }
 
     try {
@@ -3678,8 +4846,8 @@ function Start-UpdateDownload {
     if (-not $want) {
         try { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue } catch { }
         Log-Line 'update download: checksums.txt has no line for this file, download deleted'
-        try { [System.Windows.Forms.MessageBox]::Show('checksums.txt has no line for ' + $name + ', so the download was deleted and nothing is trusted.', 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
-        Set-Status 'Update not verified, file deleted.'
+        try { [System.Windows.Forms.MessageBox]::Show((T-Fmt 'dlg.update.badSums.body' @($name)), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        Set-Status (T 'status.updateNoSums')
         return
     }
 
@@ -3689,16 +4857,16 @@ function Start-UpdateDownload {
     if (-not $got -or $got -ne $want) {
         try { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue } catch { }
         Log-Line ('update download: checksum mismatch (want ' + $want + ', got ' + $got + '), file deleted')
-        try { [System.Windows.Forms.MessageBox]::Show('The downloaded file does not match the checksum in the release, so it was deleted. Nothing was run.', 'Driver Tool', 'OK', 'Error') | Out-Null } catch { }
-        Set-Status 'Update failed the checksum, file deleted.'
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.mismatch.body'), 'Driver Tool', 'OK', 'Error') | Out-Null } catch { }
+        Set-Status (T 'status.updateBadSum')
         return
     }
 
     Log-Line ('update download: verified ' + $name + ' in ' + $dir)
-    Set-Status ('Update downloaded and verified: ' + $zipPath)
-    $msg = 'Downloaded and checked against the release checksums.txt.' + "`r`n`r`n" + $zipPath + "`r`n`r`n" + 'Unzip it over the folder you run the tool from when you are ready. The tool does not replace itself.' + "`r`n`r`n" + 'Open the folder now?'
+    Set-Status (T-Fmt 'status.updateVerified' @($zipPath))
+    $msg = T-Fmt 'dlg.update.body' @($zipPath)
     $ans = 'No'
-    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, 'Update', 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
+    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.update.title'), 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
     if ($ans -eq 'Yes') { try { Start-Process -FilePath $dir | Out-Null } catch { } }
 }
 
@@ -3835,7 +5003,7 @@ function Show-FixPanel {
     $st = $ctx.State
 
     $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'Fix a device'
+    $f.Text = (T 'fix.title')
     $f.ClientSize = New-Object System.Drawing.Size(640, 430)
     $f.StartPosition = 'CenterParent'
     $f.FormBorderStyle = 'FixedDialog'
@@ -3853,7 +5021,7 @@ function Show-FixPanel {
     $f.Controls.Add($lName)
 
     $lCode = New-Object System.Windows.Forms.Label
-    $codeText = [string]$st['Class'] + '   status ' + [string]$st['Status']
+    $codeText = [string]$st['Class'] + '   ' + (T 'fix.statusWord') + ' ' + [string]$st['Status']
     if ($st['CodeText']) { $codeText = $codeText + '   ' + [string]$st['CodeText'] }
     $lCode.Text = $codeText
     $lCode.Location = New-Object System.Drawing.Point(18, 42)
@@ -3903,19 +5071,19 @@ function Show-FixPanel {
     $f.Controls.Add($bStep)
 
     $bSkip = New-Object System.Windows.Forms.Button
-    $bSkip.Text = 'Skip this step'
+    $bSkip.Text = (T 'fix.skip')
     $bSkip.Location = New-Object System.Drawing.Point(288, 348)
     $bSkip.Size = New-Object System.Drawing.Size(120, 30)
     $f.Controls.Add($bSkip)
 
     $bPage = New-Object System.Windows.Forms.Button
-    $bPage.Text = 'Official page'
+    $bPage.Text = (T 'fix.page')
     $bPage.Location = New-Object System.Drawing.Point(416, 348)
     $bPage.Size = New-Object System.Drawing.Size(100, 30)
     $f.Controls.Add($bPage)
 
     $bClose = New-Object System.Windows.Forms.Button
-    $bClose.Text = 'Close'
+    $bClose.Text = (T 'btn.close')
     $bClose.Location = New-Object System.Drawing.Point(524, 348)
     $bClose.Size = New-Object System.Drawing.Size(98, 30)
     $f.Controls.Add($bClose)
@@ -3929,18 +5097,18 @@ function Show-FixPanel {
         $s = $c.State
         $lines = New-Object System.Collections.ArrayList
         if ([bool]$s['HasDriver']) {
-            $drv = 'Driver bound: ' + [string]$s['Provider'] + ' ' + [string]$s['Version']
+            $drv = (T-Fmt 'fix.evBound' @(([string]$s['Provider'] + ' ' + [string]$s['Version']).Trim()))
             if ($s['Date']) { $drv = $drv + ' (' + [string]$s['Date'] + ')' }
             if ($s['Inf']) { $drv = $drv + ', ' + [string]$s['Inf'] }
             $null = $lines.Add($drv)
         } else {
-            $null = $lines.Add('Driver bound: none')
+            $null = $lines.Add((T 'fix.evNone'))
         }
-        if ($c.Wu) { $null = $lines.Add('Windows Update offers: ' + [string]$c.Wu.Title + '  version ' + [string]$c.Wu.Version) }
-        else { $null = $lines.Add('Windows Update offers: nothing for this device right now') }
-        if ($c.Store) { $null = $lines.Add('Already on this PC in the driver store: ' + [string]$c.Store['Version'] + '  (' + [string]$c.Store['Inf'] + ')') }
-        if ([bool]$s['Disabled']) { $null = $lines.Add('The device is switched off in Windows') }
-        if ([bool]$s['Risky']) { $null = $lines.Add('This is a display, network, storage or input device: it gets an extra confirmation') }
+        if ($c.Wu) { $null = $lines.Add((T-Fmt 'fix.evWu' @([string]$c.Wu.Title, [string]$c.Wu.Version))) }
+        else { $null = $lines.Add((T 'fix.evWuNone')) }
+        if ($c.Store) { $null = $lines.Add((T-Fmt 'fix.evStore' @([string]$c.Store['Version'], [string]$c.Store['Inf']))) }
+        if ([bool]$s['Disabled']) { $null = $lines.Add((T 'fix.evOff')) }
+        if ([bool]$s['Risky']) { $null = $lines.Add((T 'fix.evRisky')) }
         $box.Text = ($lines -join "`r`n")
     }
 
@@ -3949,21 +5117,21 @@ function Show-FixPanel {
         $plan = $c.Plan
         & $renderEvidence
         if ($script:FixStep -ge $plan.Count) {
-            $lStep.Text = 'No safe step left for this device'
-            $lWhy.Text = 'The tool has done what it can without deleting a driver or editing the registry. Use the official page for a driver from the maker.'
+            $lStep.Text = (T 'fix.noSafeStep')
+            $lWhy.Text = (T 'fix.noSafeWhy')
             $bStep.Enabled = $false
-            $bStep.Text = 'Nothing more to try'
+            $bStep.Text = (T 'fix.nothingMore')
             $bSkip.Enabled = $false
             return
         }
         $s = $plan[$script:FixStep]
-        $lStep.Text = 'Step ' + [string]($script:FixStep + 1) + ' of ' + [string]$plan.Count + ': ' + [string]$s.Label
+        $lStep.Text = (T-Fmt 'fix.stepOf' @([string]($script:FixStep + 1), [string]$plan.Count, [string]$s.Label))
         $lWhy.Text = [string]$s.Why
         $bStep.Text = [string]$s.Label
         $bStep.Enabled = $true
         $bSkip.Enabled = ($plan.Count -gt 1)
         if ($s.Action -eq 'none') {
-            $bStep.Text = 'Nothing to run for this one'
+            $bStep.Text = (T 'fix.nothingToRun')
             $bStep.Enabled = $false
             $bSkip.Enabled = $false
         }
@@ -3978,7 +5146,7 @@ function Show-FixPanel {
         $before = [string]$c.State['CodeText']
 
         if ($s.Action -eq 'none') {
-            $lResult.Text = 'Nothing to run for this one.'
+            $lResult.Text = (T 'fix.nothingRun')
             $bStep.Enabled = $false
             return
         }
@@ -3993,25 +5161,25 @@ function Show-FixPanel {
                         try { $it.EnsureVisible() } catch { }
                     }
                 }
-                $lResult.Text = 'Ticked in the main window. Close this panel and press Install selected there: it takes the backup first, then installs this driver.'
+                $lResult.Text = (T 'fix.ticked')
                 Log-Line ('device fix: Windows Update driver chosen for ' + [string]$c.State['Name'])
             } else {
-                $lResult.Text = 'That update is not in the list any more.'
+                $lResult.Text = (T 'fix.goneFromList')
             }
             $bStep.Enabled = $false
             return
         }
 
         if ([bool]$c.State['Risky']) {
-            $ask = 'This is a ' + [string]$c.State['Class'] + ' device.' + "`r`n`r`n" + [string]$s.Label + "`r`n`r`n" + 'If it goes wrong the screen, the network or the disk may misbehave until the next restart. Continue?'
+            $ask = T-Fmt 'fix.riskyAsk' @([string]$c.State['Class'], [string]$s.Label)
             $ans = 'No'
-            try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, 'Risky device', 'YesNo', 'Warning', 'No')).ToString() } catch { $ans = 'No' }
+            try { $ans = ([System.Windows.Forms.MessageBox]::Show($ask, (T 'dlg.risky.title'), 'YesNo', 'Warning', 'No')).ToString() } catch { $ans = 'No' }
             if ($ans -ne 'Yes') { return }
         }
 
         $bStep.Enabled = $false
         $bSkip.Enabled = $false
-        $lResult.Text = 'Working...'
+        $lResult.Text = (T 'fix.working')
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
 
         $payload = @{ action = [string]$s.Action; instanceId = [string]$d.InstanceId; infPath = '' }
@@ -4022,23 +5190,23 @@ function Show-FixPanel {
 
         $after = Get-DeviceState -InstanceId ([string]$d.InstanceId)
         $afterText = [string]$after['CodeText']
-        if (-not $afterText) { $afterText = 'no problem code' }
+        if (-not $afterText) { $afterText = (T 'fix.noCode') }
 
         $entry = @{
             device = [string]$c.State['Name']
             class  = [string]$c.State['Class']
             before = $before
             action = [string]$s.Label
-            result = $(if ([bool]$r.ok) { 'ran' } else { 'failed: ' + [string]$r.detail })
+            result = $(if ([bool]$r.ok) { (T 'fix.resultRan') } else { (T-Fmt 'fix.resultFailed' @([string]$r.detail)) })
             after  = $afterText
         }
         try { $null = $S['FixAttempts'].Add($entry) } catch { }
 
         if ($after['Code'] -le 0 -and ([string]$after['Status'] -eq 'OK' -or [string]$after['Status'] -eq 'Unknown')) {
-            $lResult.Text = 'Done. ' + $before + ' -> ' + $afterText + '.'
-            $lStep.Text = 'Fixed'
-            $lWhy.Text = 'Windows no longer reports a problem for this device.'
-            $bStep.Text = 'Close'
+            $lResult.Text = (T-Fmt 'fix.doneArrow' @($before, $afterText))
+            $lStep.Text = (T 'fix.fixed')
+            $lWhy.Text = (T 'fix.fixedWhy')
+            $bStep.Text = (T 'btn.close')
             $bStep.Enabled = $true
             $bStep.Tag = 'close'
             Log-Line ('device fix: ' + [string]$c.State['Name'] + ' fixed, ' + $before + ' -> ' + $afterText)
@@ -4046,15 +5214,15 @@ function Show-FixPanel {
             return
         }
 
-        $msg = 'The step ran'
-        if (-not [bool]$r.ok) { $msg = 'The step did not finish: ' + [string]$r.detail }
-        $lResult.Text = $msg + '. Now: ' + $afterText + '.'
+        $msg = (T 'fix.stepRan')
+        if (-not [bool]$r.ok) { $msg = (T-Fmt 'fix.stepFailed' @([string]$r.detail)) }
+        $lResult.Text = (T-Fmt 'fix.nowIs' @($msg, $afterText))
         Log-Line ('device fix: ' + [string]$c.State['Name'] + ' ' + [string]$s.Action + ' -> ' + $afterText)
         $script:FixStep = $script:FixStep + 1
         $script:FixCtx.State = $after
         & $renderStep
         if ($script:FixStep -ge $plan.Count) {
-            $lResult.Text = $lResult.Text + ' No safe step left; use the official page.'
+            $lResult.Text = $lResult.Text + (T 'fix.noSafeLeft')
         }
     }
 
@@ -4062,7 +5230,7 @@ function Show-FixPanel {
         try {
             if ([string]$bStep.Tag -eq 'close') { $f.Close(); return }
             & $runStep
-        } catch { Show-Error 'The step failed.' $_ }
+        } catch { Show-Error (T 'err.fixStep') $_ }
     })
 
     $bSkip.Add_Click({
@@ -4082,7 +5250,7 @@ function Show-FixPanel {
         try { & $renderStep } catch { }
     })
 
-    try { $null = $f.ShowDialog($form) } catch { Show-Error 'The fix panel could not open.' $_ }
+    try { $null = $f.ShowDialog($form) } catch { Show-Error (T 'err.fixPanel') $_ }
     try { $f.Dispose() } catch { }
 }
 
@@ -4090,7 +5258,7 @@ function Fix-SelectedDevice {
     $it = $null
     try { if ($lvDevices.SelectedItems.Count -gt 0) { $it = $lvDevices.SelectedItems[0] } } catch { $it = $null }
     if ($null -eq $it) {
-        try { [System.Windows.Forms.MessageBox]::Show('Pick a device in the list first.', 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
         return
     }
     Show-FixPanel -Device $it.Tag
@@ -4119,27 +5287,27 @@ function Start-BulkFix {
     }
 
     if ($items.Count -eq 0) {
-        $m = 'No device here can be helped with a safe automatic step.'
-        if ($skipped -gt 0) { $m = $m + "`r`n`r`n" + [string]$skipped + ' problem device(s) are display, network, storage or input devices, so they are left for you to look at one by one.' }
-        try { [System.Windows.Forms.MessageBox]::Show($m, 'Fix all', 'OK', 'Information') | Out-Null } catch { }
+        $m = (T 'bulk.none')
+        if ($skipped -gt 0) { $m = $m + "`r`n`r`n" + (T-Fmt 'bulk.noneSkipped' @([string]$skipped)) }
+        try { [System.Windows.Forms.MessageBox]::Show($m, (T 'dlg.fixAll.title'), 'OK', 'Information') | Out-Null } catch { }
         return
     }
 
-    $msg = 'One safe step for each of these ' + [string]$items.Count + ' devices:' + "`r`n`r`n" + ($names -join "`r`n") + "`r`n`r`n"
-    if ($skipped -gt 0) { $msg = $msg + [string]$skipped + ' problem device(s) skipped: display, network, storage and input devices are never touched in bulk.' + "`r`n`r`n" }
-    $msg = $msg + 'No driver is deleted, no registry is changed, and the PC is not restarted.'
+    $msg = (T-Fmt 'bulk.ask' @([string]$items.Count)) + "`r`n`r`n" + ($names -join "`r`n") + "`r`n`r`n"
+    if ($skipped -gt 0) { $msg = $msg + (T-Fmt 'bulk.skipped' @([string]$skipped)) + "`r`n`r`n" }
+    $msg = $msg + (T 'bulk.safety')
     $ans = 'No'
-    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, 'Fix all safe problems', 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.fixAllSafe.title'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
     if ($ans -ne 'Yes') { return }
 
-    Set-Working ('Trying one safe step on ' + [string]$items.Count + ' device(s). Windows may ask for permission.')
+    Set-Working (T-Fmt 'status.bulkWorking' @([string]$items.Count))
     try { [System.Windows.Forms.Application]::DoEvents() } catch { }
 
     $r = Invoke-ElevatedFix @{ items = @($items) }
 
     $S['Devices'] = Get-Inventory
     Fill-DeviceList
-    Set-Ready 'Done with the bulk step. Check the device list for what changed.'
+    Set-Ready (T 'status.bulkDone')
 
     $fixed = 0
     $still = 0
@@ -4150,10 +5318,10 @@ function Start-BulkFix {
     $before = 0
     foreach ($d in $S['Before']) { if ($d.Status -and $d.Status -ne 'OK') { $before = $before + 1 } }
 
-    $summary = 'Ran ' + [string]$items.Count + ' step(s).'
-    if ([bool]$r.ok) { $summary = $summary + ' All reported success.' } else { $summary = $summary + ' Some reported a problem: ' + [string]$r.detail }
-    $summary = $summary + ' Devices still showing a problem: ' + [string]$still + '.'
-    try { [System.Windows.Forms.MessageBox]::Show($summary, 'Fix all', 'OK', 'Information') | Out-Null } catch { }
+    $summary = (T-Fmt 'bulk.summary' @([string]$items.Count))
+    if ([bool]$r.ok) { $summary = $summary + (T 'bulk.allOk') } else { $summary = $summary + (T-Fmt 'bulk.someBad' @([string]$r.detail)) }
+    $summary = $summary + (T-Fmt 'bulk.still' @([string]$still))
+    try { [System.Windows.Forms.MessageBox]::Show($summary, (T 'dlg.fixAll.title'), 'OK', 'Information') | Out-Null } catch { }
 }
 
 function Open-DevicePage {
@@ -4164,7 +5332,7 @@ function Open-DevicePage {
         $it = $null
         try { if ($lvDevices.SelectedItems.Count -gt 0) { $it = $lvDevices.SelectedItems[0] } } catch { $it = $null }
         if ($null -eq $it) {
-            try { [System.Windows.Forms.MessageBox]::Show('Pick a device in the list first.', 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+            try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
             return
         }
         $d = $it.Tag
@@ -4173,7 +5341,7 @@ function Open-DevicePage {
     try { $url = [string]$d.VendorUrl } catch { }
     if ($url) {
         Log-Line ('open: vendor page for ' + [string]$d.Name + ' -> ' + $url)
-        try { Start-Process -FilePath $url | Out-Null } catch { Show-Error 'Could not open the browser.' $_ }
+        try { Start-Process -FilePath $url | Out-Null } catch { Show-Error (T 'err.openBrowser') $_ }
         return
     }
 
@@ -4181,29 +5349,29 @@ function Open-DevicePage {
     $oem = $null
     if ($sys) { $oem = Get-OemSupport ([string]$sys.Maker) }
     $msg = [string]$d.Name + "`r`n`r`n"
-    if ($d.Vendor) { $msg = $msg + 'Vendor: ' + [string]$d.Vendor + "`r`n" }
-    $msg = $msg + 'This vendor does not publish this driver itself, so it comes from the maker of the PC, for this exact model.' + "`r`n`r`n"
+    if ($d.Vendor) { $msg = $msg + (T-Fmt 'page.vendor' @([string]$d.Vendor)) + "`r`n" }
+    $msg = $msg + (T 'page.makerOnly') + "`r`n`r`n"
     if ($sys) {
-        $msg = $msg + 'Model: ' + (([string]$sys.Maker + ' ' + [string]$sys.ModelExact).Trim()) + "`r`n"
-        if ($sys.Serial) { $msg = $msg + 'Service tag / serial: ' + [string]$sys.Serial + "`r`n" }
+        $msg = $msg + (T-Fmt 'page.model' @((([string]$sys.Maker + ' ' + [string]$sys.ModelExact).Trim()))) + "`r`n"
+        if ($sys.Serial) { $msg = $msg + (T-Fmt 'page.serial' @([string]$sys.Serial)) + "`r`n" }
     }
     if ($oem) {
-        $msg = $msg + "`r`n" + 'Open the ' + $oem.Name + ' support page?'
+        $msg = $msg + "`r`n" + (T-Fmt 'page.openOem' @([string]$oem.Name))
         $ans = 'No'
-        try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, 'Driver page', 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
+        try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.driverPage.title'), 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
         if ($ans -eq 'Yes') {
             Log-Line ('open: maker page for ' + [string]$d.Name + ' -> ' + $oem.Url)
-            try { Start-Process -FilePath $oem.Url | Out-Null } catch { Show-Error 'Could not open the browser.' $_ }
+            try { Start-Process -FilePath $oem.Url | Out-Null } catch { Show-Error (T 'err.openBrowser') $_ }
         }
     } else {
-        try { [System.Windows.Forms.MessageBox]::Show($msg, 'Driver page', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.driverPage.title'), 'OK', 'Information') | Out-Null } catch { }
     }
 }
 
 function Show-Log {
     $p = [string]$script:LogPath
     if (-not $p) {
-        try { [System.Windows.Forms.MessageBox]::Show('The log file could not be created on this PC. Nothing was written.', 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'status.logMissing'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
         return
     }
     if (-not (Test-Path -LiteralPath $p)) { Write-LogFile 'log opened from the window' }
@@ -4211,19 +5379,19 @@ function Show-Log {
         Start-Process -FilePath $p | Out-Null
     } catch {
         try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $p + '"') | Out-Null } catch {
-            try { [System.Windows.Forms.MessageBox]::Show(('The log is here:' + "`r`n" + $p), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+            try { [System.Windows.Forms.MessageBox]::Show(((T 'status.logHere') + "`r`n" + $p), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
         }
     }
-    Set-Status ('Log file: ' + $p)
+    Set-Status (T-Fmt 'status.logFile' @($p))
 }
 
 function On-Report {
     if ($S['Busy']) { return }
     try {
         $path = Write-Reports -State $S -OutDir $S['OutDir'] -Stamp $S['Stamp'] -OpenReport
-        if ($path) { Set-Status ('Report: ' + $path) }
+        if ($path) { Set-Status (T-Fmt 'status.report' @($path)) }
     } catch {
-        Show-Error 'Could not write the report.' $_
+        Show-Error (T 'err.couldNotWriteReport') $_
     }
 }
 
@@ -4255,7 +5423,7 @@ $btnAll.Add_Click({
             if (-not $it.Checked) { $anyUnchecked = $true; break }
         }
         foreach ($it in $lvUpdates.Items) { $it.Checked = $anyUnchecked }
-        if ($anyUnchecked) { $btnAll.Text = 'Clear all' } else { $btnAll.Text = 'Select all' }
+        if ($anyUnchecked) { $btnAll.Text = (T 'btn.clearAll') } else { $btnAll.Text = (T 'btn.selectAll') }
         Update-InstallButton
     } catch { }
 })
@@ -4303,7 +5471,7 @@ $miCopy.Add_Click({
             if ($d.InstanceId) { $txt = $txt + ' | ' + [string]$d.InstanceId }
             if ($d.HardwareId) { $txt = $txt + ' | ' + [string]$d.HardwareId }
             [System.Windows.Forms.Clipboard]::SetText($txt)
-            Set-Status 'Copied the device details to the clipboard.'
+            Set-Status (T 'status.copied')
         }
     } catch { }
 })
@@ -4341,7 +5509,7 @@ $form.Add_FormClosing({
     try {
         if ($S['Busy']) {
             $e.Cancel = $true
-            [System.Windows.Forms.MessageBox]::Show('Still working. Wait for it to finish, then close.', 'Driver Tool', 'OK', 'Information') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null
         }
     } catch { }
 })
