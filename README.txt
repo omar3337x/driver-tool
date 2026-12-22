@@ -1,4 +1,4 @@
-﻿PC Care 1.19.0
+﻿PC Care 1.19.1
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,13 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.19.1
+- Three fixes found by drawing the window from the code before anyone opened it.
+  The Report tab's folder button said "Folder" because its text collided with an
+  older string of the same name; it says "Open the folder" now. The devices card
+  was taller than the things inside it, which left an empty band under the list.
+  And in Arabic the two footer lines sat on the left; they now sit on the right.
 
 What is new in 1.19.0
 - One window. A header with the name and the version, a row of tabs (Devices,

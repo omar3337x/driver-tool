@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.19.0
+  PC Care 1.19.1
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.19.0'
+$ScriptVersion = '1.19.1'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -536,7 +536,7 @@ $script:Str['tab.maint'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
 $script:Str['tab.report'] = @{ en = 'Report'; ar = 'التقرير' }
 $script:Str['rep.card'] = @{ en = 'The report'; ar = 'التقرير' }
 $script:Str['rep.cardLine'] = @{ en = 'One page with everything this program read: the devices and their drivers, the health of the disks, the battery and the memory, what it could not read and why. It opens in your browser and it is saved next to the program, so you can send it or keep it.'; ar = 'صفحة واحدة فيها كل اللي البرنامج قريه: الأجهزة ودرايفراتها، وصحة الأقراص والبطارية والرام، واللي مقدرش يقراه وليه. بتفتح في المتصفح وبتتحفظ جنب البرنامج، فتقدر تبعتها أو تحتفظ بيها.' }
-$script:Str['rep.folder'] = @{ en = 'Open the folder'; ar = 'افتح الفولدر' }
+$script:Str['rep.openFolder'] = @{ en = 'Open the folder'; ar = 'افتح الفولدر' }
 $script:Str['ui.failed'] = @{ en = 'This screen could not be drawn on this PC'; ar = 'الشاشة دي ماترسمتش على الكمبيوتر ده' }
 $script:Str['ui.failedHint'] = @{ en = 'The rest of the program still works, and the reason is in the log. You can open this screen in its own window, or try drawing it again.'; ar = 'باقي البرنامج شغال عادي، والسبب مكتوب في اللوج. تقدر تفتح الشاشة دي في نافذة لوحدها، أو تجرب ترسمها تاني.' }
 $script:Str['ui.openWindow'] = @{ en = 'Open it in its own window'; ar = 'افتحها في نافذة لوحدها' }
@@ -7086,7 +7086,7 @@ $lblHint.Location = New-Object System.Drawing.Point(304, 156)
 $lblHint.AutoSize = $true
 $grpUpdates.Controls.Add($lblHint)
 
-$grpDevices = New-UiCard -Title (T 'grp.devices').Trim() -X 0 -Y 212 -W 948 -H 328
+$grpDevices = New-UiCard -Title (T 'grp.devices').Trim() -X 0 -Y 212 -W 948 -H 300
 $tabDevices.Controls.Add($grpDevices)
 
 $lblFilter = New-Object System.Windows.Forms.Label
@@ -7121,7 +7121,7 @@ $grpDevices.Controls.Add($btnBackup)
 
 $lvDevices = New-Object System.Windows.Forms.ListView
 $lvDevices.Location = New-Object System.Drawing.Point(16, 74)
-$lvDevices.Size = New-Object System.Drawing.Size(916, 194)
+$lvDevices.Size = New-Object System.Drawing.Size(916, 200)
 $lvDevices.View = 'Details'
 $lvDevices.FullRowSelect = $true
 $lvDevices.GridLines = $false
@@ -7175,7 +7175,7 @@ $repCard.Controls.Add($lblRepPath)
 $btnReport = New-UiButton -Text (T 'rep.makeNew') -X 16 -Y 124 -W 200 -H 32 -Primary
 $repCard.Controls.Add($btnReport)
 
-$btnFolder = New-UiButton -Text (T 'rep.folder') -X 226 -Y 124 -W 190 -H 32
+$btnFolder = New-UiButton -Text (T 'rep.openFolder') -X 226 -Y 124 -W 190 -H 32
 $repCard.Controls.Add($btnFolder)
 
 $btnClose = New-UiButton -Text (T 'btn.close') -X 426 -Y 124 -W 110 -H 32 -Quiet
@@ -7200,6 +7200,7 @@ $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblStatus.Location = New-Object System.Drawing.Point(20, 10)
 $lblStatus.Size = New-Object System.Drawing.Size(420, 18)
+if ($arUi) { $lblStatus.TextAlign = 'MiddleRight' }
 $footer.Controls.Add($lblStatus)
 
 $lblSummary = New-Object System.Windows.Forms.Label
@@ -7208,6 +7209,7 @@ $lblSummary.ForeColor = $uiCol.muted
 $lblSummary.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lblSummary.Location = New-Object System.Drawing.Point(20, 30)
 $lblSummary.Size = New-Object System.Drawing.Size(420, 18)
+if ($arUi) { $lblSummary.TextAlign = 'MiddleRight' }
 $footer.Controls.Add($lblSummary)
 
 $bar = New-Object System.Windows.Forms.ProgressBar
