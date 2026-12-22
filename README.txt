@@ -1,4 +1,4 @@
-Driver Tool 1.9
+﻿Driver Tool 1.12
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,55 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.12
+- The health window draws the cards again. The card builder was returning the
+  panel plus a list of internal indexes, so the window could not add it and
+  quietly fell back to the plain list every time. That is fixed, and a test now
+  fails if the same kind of leak comes back.
+- If the cards ever cannot be drawn, the window says so in one line, points at
+  DriverTool.log, and shows the plain list underneath. The log entry carries the
+  exception type, the message, the script line and the PowerShell and .NET
+  versions, so the next failure names itself instead of hiding.
+
+What is new in 1.11
+- The health check is now a designed window instead of a wall of text. One line
+  at the top says whether anything needs you, then one card for each part:
+  disks, battery, memory, freezes, system errors and maintenance. Each card
+  carries the big numbers with their units, a meter where a percentage means
+  something, one plain sentence, and the evidence folded under "Details".
+- A value Windows did not report is never shown as a number and never as a
+  failure. It is left out, and the card says in words what is missing. Only a
+  real problem turns a card red.
+- The disk card now says plainly that Windows reports no power-on hours and no
+  read or write error counts for this drive, and that reading those straight
+  from the drive is not in this version. That is the next build.
+- The report draws the same cards with the same words, so the window and the
+  file say the same thing.
+- The Windows Update repair section is now titled in Arabic in the Arabic
+  report, like every other heading there.
+- Freeze records are matched by the part of Windows that wrote the event and
+  its number, never by the number alone. The same number is written by
+  unrelated parts of Windows, so matching on it alone invented hardware faults
+  out of failed updates and Hyper-V noise. Only these count now: disk 7, 11, 51
+  and 153; storahci, stornvme and nvme 129; WHEA-Logger 17, 18 and 19; Display
+  4101; Kernel-Power 41; EventLog 6008; WER-SystemErrorReporting 1001;
+  Application Hang 1002. The stop code is read only from WER 1001 and
+  Kernel-Power 41.
+- The freeze card now says in words when the PC went off on its own, and the
+  evidence sits on its own line, so a Latin event list never breaks an Arabic
+  sentence.
+
+What is new in 1.10
+- Windows Update repair, the third part of the maintenance window. It stops the
+  update services, moves SoftwareDistribution and the catroot2 database aside
+  with a date in the name, and starts the services that were running again. It
+  shows the service states before and after, and every folder it moved.
+- "Put them back" reverses it: the saved folders are restored, and anything that
+  took their place is moved aside first, so the undo is reversible too.
+- Nothing is deleted, and no registry key is touched: the component
+  re-registration that some guides do is left out on purpose, and the window
+  says so.
 
 What is new in 1.9
 - Maintenance window, a new button in the footer, with two things in it.
@@ -78,8 +127,9 @@ The five things it does
 4. Health check: disks, battery, memory, system errors, and the freezes and
    crashes Windows recorded, with one plain line per finding saying what it
    means.
-5. Maintenance: system file repair with the exit codes explained, and a
-   temporary file cleanup that shows what it will remove first.
+5. Maintenance: system file repair with the exit codes explained, a temporary
+   file cleanup that shows what it will remove first, and a Windows Update
+   repair that moves the update folders aside and can put them back.
 5. Writes an HTML report: every device, what is available, install results, the
    backup, the health check, the log path, and the vendor link for each device.
    The exact model, service tag and main board are at the top so you can find
@@ -153,7 +203,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.9.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.12.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 

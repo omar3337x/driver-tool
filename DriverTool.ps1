@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.9
+  Driver Tool 1.12
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -21,7 +21,7 @@ param(
     [ValidateSet('','Gui','Worker','Launch','Build')]
     [string]$Mode = '',
 
-    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health','CleanupScan','CleanupRun','Repair')]
+    [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health','CleanupScan','CleanupRun','Repair','WuRepair')]
     [string]$WorkerTask = '',
 
     [string]$OutFile = '',
@@ -44,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.9'
+$ScriptVersion = '1.12'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -302,6 +302,17 @@ function Format-BidiText {
     return $out.ToString()
 }
 
+function Format-BidiWhole {
+    param([string]$Text)
+
+    if (-not $Text) { return $Text }
+    if ($script:Lang -ne 'ar') { return $Text }
+    $LRI = [char]0x2066
+    $PDI = [char]0x2069
+    $clean = ([string]$Text).Replace([string]$LRI, '').Replace([string]$PDI, '')
+    return ([string]$LRI + $clean + [string]$PDI)
+}
+
 function Format-BidiRun {
     param([string]$Text)
 
@@ -353,6 +364,22 @@ function Format-BidiRun {
                 if ($end -gt $start -and $s[$end] -eq '.') {
                     if (($end + 1) -ge $n -or $s[$end + 1] -eq ' ') { $end = $end - 1 }
                 }
+                # keep a phrase of Latin words together: "Windows Update"
+                while (($end + 2) -lt $n -and $s[$end + 1] -eq ' ') {
+                    $nx = $s[$end + 2]
+                    if (-not ([char]::IsLetterOrDigit($nx) -and [int]$nx -lt 0x0590)) { break }
+                    $k2 = $end + 2
+                    while ($k2 -lt $n) {
+                        $ch2 = $s[$k2]
+                        $ok2 = ([char]::IsLetterOrDigit($ch2) -and [int]$ch2 -lt 0x0590) -or ($techPunct.IndexOf($ch2) -ge 0)
+                        if (-not $ok2) { break }
+                        $k2 = $k2 + 1
+                    }
+                    $end = $k2 - 1
+                    if ($end -gt $start -and $s[$end] -eq '.') {
+                        if (($end + 1) -ge $n -or $s[$end + 1] -eq ' ') { $end = $end - 1 }
+                    }
+                }
             }
         }
 
@@ -389,6 +416,97 @@ function T-Fmt {
 
 function Test-ArabicMode { return ($script:Lang -eq 'ar') }
 
+# ---- designed health view ----
+$script:Str['vd.ok'] = @{ en = 'Everything looks fine'; ar = 'كل حاجة باينة سليمة' }
+$script:Str['vd.warn'] = @{ en = '{0} things worth a look'; ar = '{0} حاجات تستاهل نظرة' }
+$script:Str['vd.warn1'] = @{ en = 'One thing worth a look'; ar = 'حاجة واحدة تستاهل نظرة' }
+$script:Str['vd.warn2'] = @{ en = 'Two things worth a look'; ar = 'حاجتين تستاهلوا نظرة' }
+$script:Str['vd.bad'] = @{ en = '{0} things need attention'; ar = '{0} حاجات محتاجة تدخل' }
+$script:Str['vd.bad1'] = @{ en = 'One thing needs attention'; ar = 'حاجة واحدة محتاجة تدخل' }
+$script:Str['vd.bad2'] = @{ en = 'Two things need attention'; ar = 'حاجتين محتاجين تدخل' }
+$script:Str['vd.sub.ok'] = @{ en = 'Checked {0}. Nothing here needs you.'; ar = 'اتفحص {0}. مفيش حاجة محتاجة منك.' }
+$script:Str['vd.sub.warn'] = @{ en = 'Checked {0}. Nothing is broken, but the points below are worth reading.'; ar = 'اتفحص {0}. مفيش حاجة بايظة، بس النقط اللي تحت تستاهل قراية.' }
+$script:Str['vd.sub.bad'] = @{ en = 'Checked {0}. Start with the cards marked in red.'; ar = 'اتفحص {0}. ابدأ بالكروت المعلّمة بالأحمر.' }
+$script:Str['vd.chip.ok'] = @{ en = 'Fine'; ar = 'سليم' }
+$script:Str['vd.chip.warn'] = @{ en = 'Worth a look'; ar = 'يستاهل نظرة' }
+$script:Str['vd.chip.bad'] = @{ en = 'Needs attention'; ar = 'محتاج تدخل' }
+$script:Str['vd.chip.none'] = @{ en = 'No data'; ar = 'مفيش بيانات' }
+$script:Str['vd.details'] = @{ en = 'Details'; ar = 'التفاصيل' }
+$script:Str['diag.cardsFailed'] = @{ en = 'The cards could not be drawn on this PC. The list below is the same data. The full detail is in DriverTool.log.'; ar = 'الكروت ماترسمتش على الجهاز ده. القايمة اللي تحت هي نفس البيانات. التفاصيل الكاملة في DriverTool.log.' }
+$script:Str['vd.hide'] = @{ en = 'Hide details'; ar = 'اقفل التفاصيل' }
+$script:Str['vd.readonly'] = @{ en = 'Read-only: nothing is changed, deleted or installed.'; ar = 'قراءة بس: مفيش أي حاجة بتتغير أو بتتمسح أو بتتثبت.' }
+$script:Str['vd.elevated'] = @{ en = 'Running with administrator rights.'; ar = 'شغال بصلاحيات مسؤول.' }
+$script:Str['vd.notElevated'] = @{ en = 'Some values need administrator rights. Use the button below.'; ar = 'فيه قيم محتاجة صلاحيات مسؤول. استخدم الزرار اللي تحت.' }
+$script:Str['cd.disks'] = @{ en = 'Disks'; ar = 'الأقراص' }
+$script:Str['cd.battery'] = @{ en = 'Battery'; ar = 'البطارية' }
+$script:Str['cd.memory'] = @{ en = 'Memory'; ar = 'الرام' }
+$script:Str['cd.freezes'] = @{ en = 'Freezes and crashes'; ar = 'التهنيج والكراش' }
+$script:Str['cd.errors'] = @{ en = 'System errors'; ar = 'أخطاء النظام' }
+$script:Str['cd.maint'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
+$script:Str['cd.temp'] = @{ en = 'Temperature'; ar = 'الحرارة' }
+$script:Str['cd.wear'] = @{ en = 'Wear'; ar = 'الاستهلاك' }
+$script:Str['cd.health'] = @{ en = 'Health'; ar = 'الحالة' }
+$script:Str['cd.powerOn'] = @{ en = 'Power-on'; ar = 'ساعات التشغيل' }
+$script:Str['cd.readErr'] = @{ en = 'Read errors'; ar = 'أخطاء قراءة' }
+$script:Str['cd.writeErr'] = @{ en = 'Write errors'; ar = 'أخطاء كتابة' }
+$script:Str['cd.capacity'] = @{ en = 'Capacity'; ar = 'السعة' }
+$script:Str['cd.design'] = @{ en = 'Design capacity'; ar = 'السعة الأصلية' }
+$script:Str['cd.full'] = @{ en = 'Full charge'; ar = 'الشحنة الكاملة' }
+$script:Str['cd.battHealth'] = @{ en = 'Battery health'; ar = 'صحة البطارية' }
+$script:Str['cd.cycles'] = @{ en = 'Cycles'; ar = 'دورات الشحن' }
+$script:Str['cd.charge'] = @{ en = 'Charge now'; ar = 'الشحن دلوقتي' }
+$script:Str['cd.total'] = @{ en = 'Total'; ar = 'الإجمالي' }
+$script:Str['cd.modules'] = @{ en = 'Modules'; ar = 'الشرائح' }
+$script:Str['cd.speed'] = @{ en = 'Speed'; ar = 'السرعة' }
+$script:Str['cd.records'] = @{ en = 'Records'; ar = 'الحوادث' }
+$script:Str['cd.lastStop'] = @{ en = 'Last stop'; ar = 'آخر وقفة' }
+$script:Str['cd.critical'] = @{ en = 'Critical'; ar = 'جسيم' }
+$script:Str['cd.errorsCount'] = @{ en = 'Errors'; ar = 'أخطاء' }
+$script:Str['cd.topSource'] = @{ en = 'Top source'; ar = 'أكتر مصدر' }
+$script:Str['cd.days'] = @{ en = 'Days'; ar = 'أيام' }
+$script:Str['cd.notRun'] = @{ en = 'Not run yet'; ar = 'لسه ماتشغلتش' }
+$script:Str['cd.hours'] = @{ en = 'h'; ar = 'ساعة' }
+$script:Str['cd.years'] = @{ en = 'y'; ar = 'سنة' }
+$script:Str['cd.disksNote'] = @{ en = 'Windows reports what it reports; the rest is marked honestly.'; ar = 'ويندوز بيبلّغ عن اللي بيبلّغ عنه؛ والباقي مكتوب بصراحة.' }
+$script:Str['cd.directSoon'] = @{ en = 'Power-on hours and error counts are not reported by Windows for this drive. A direct read from the drive itself is not in this version.'; ar = 'ساعات التشغيل وعدد الأخطاء ويندوز مابلّغش عنهم للقرص ده. القراءة المباشرة من القرص نفسه مش في النسخة دي.' }
+$script:Str['cd.noBattery'] = @{ en = 'No battery on this PC.'; ar = 'مفيش بطارية على الكمبيوتر ده.' }
+$script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'شايلة سعتها الأصلية.' }
+$script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'فقدت جزء من سعتها.' }
+$script:Str['cd.battBad'] = @{ en = 'Less than 60% of the original capacity.'; ar = 'أقل من 60% من السعة الأصلية.' }
+$script:Str['cd.memNote'] = @{ en = 'Reading the modules is not a memory test.'; ar = 'قراءة الشرائح مش اختبار للرام.' }
+$script:Str['cd.frzNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
+$script:Str['cd.errNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
+$script:Str['cd.topLine'] = @{ en = 'Most often: {0} {1}, {2} times.'; ar = 'أكتر حاجة متكررة: {0} {1}، {2} مرة.' }
+$script:Str['cd.maintNever'] = @{ en = 'System file check and cleanup have not been run.'; ar = 'فحص ملفات النظام والتنظيف ماتشغلوش.' }
+$script:Str['cd.detailsSource'] = @{ en = 'Source: {0}'; ar = 'المصدر: {0}' }
+$script:Str['cd.srcLog'] = @{ en = 'System event log'; ar = 'سجل أحداث النظام' }
+$script:Str['cd.srcMemory'] = @{ en = 'memory module data'; ar = 'بيانات شرائح الرام' }
+$script:Str['cd.srcBattery'] = @{ en = 'battery report'; ar = 'تقرير البطارية' }
+$script:Str['cd.srcStorage'] = @{ en = 'Windows storage counters'; ar = 'عدّادات التخزين في ويندوز' }
+$script:Str['cd.gb'] = @{ en = 'GB'; ar = 'جيجا' }
+$script:Str['cd.gbh'] = @{ en = 'GB'; ar = 'جيجا' }
+$script:Str['cd.mwh'] = @{ en = 'mWh'; ar = 'مللي واط/ساعة' }
+$script:Str['cd.celsius'] = @{ en = '°C'; ar = '°C' }
+$script:Str['cd.pct'] = @{ en = '%'; ar = '%' }
+$script:Str['cd.count'] = @{ en = '{0}'; ar = '{0}' }
+
+# ---- Windows Update repair strings ----
+$script:Str['wu.title'] = @{ en = 'Windows Update'; ar = 'إصلاح Windows Update' }
+$script:Str['wu.note'] = @{ en = 'Stops the update services, moves the download cache and the update database aside, then starts the services again. Nothing is deleted: the old folders are kept with a date, and Put them back restores them.'; ar = 'بيوقف خدمات التحديث، وبينقل كاش التحميل وقاعدة بيانات التحديث جانباً، وبعدها يشغّل الخدمات تاني. مفيش أي حاجة بتتمسح: الفولدرات القديمة بتتحفظ بتاريخ، وزرار رجّعهم بيرجّعها.' }
+$script:Str['wu.repair'] = @{ en = 'Repair Windows Update'; ar = 'صلّح Windows Update' }
+$script:Str['wu.undo'] = @{ en = 'Put them back'; ar = 'رجّعهم' }
+$script:Str['wu.confirm'] = @{ en = 'This stops the Windows Update services for a minute, moves two folders aside and starts the services again.`r`n`r`nNothing is deleted, and no registry key is changed. Continue?'; ar = 'ده بيوقف خدمات Windows Update لدقيقة، وينقل فولدرين جانباً، ويشغّل الخدمات تاني.`r`n`r`nمفيش أي حاجة بتتمسح، ومفيش أي مفتاح ريجستري بيتعدل. أكمل؟' }
+$script:Str['wu.confirmUndo'] = @{ en = 'Put the folders back where they were?`r`n`r`nThe current ones are moved aside with a date, so this is reversible too.'; ar = 'أرجّع الفولدرات لمكانها؟`r`n`r`nاللي موجودين دلوقتي بيتنقلوا جانباً بتاريخ، فالخطوة دي قابلة للرجوع كمان.' }
+$script:Str['wu.done'] = @{ en = 'Done. The services were started again.'; ar = 'خلص. الخدمات اتشغلت تاني.' }
+$script:Str['wu.failed'] = @{ en = 'One step did not finish. The lines below say which.'; ar = 'خطوة مكملتش. السطور اللي تحت بتقول أنها.' }
+$script:Str['wu.noFolders'] = @{ en = 'Nothing to move: Windows Update is already clean.'; ar = 'مفيش حاجة تتنقل: Windows Update نضيف خلاص.' }
+$script:Str['wu.service'] = @{ en = 'service {0}: {1}'; ar = 'الخدمة {0}: {1}' }
+$script:Str['wu.folder'] = @{ en = '{0} -> {1}'; ar = '{0} -> {1}' }
+$script:Str['wu.folderMissing'] = @{ en = '{0} is not there'; ar = '{0} مش موجود' }
+$script:Str['wu.undoDone'] = @{ en = 'The old folders are back in place.'; ar = 'الفولدرات القديمة رجعت مكانها.' }
+$script:Str['wu.undoNone'] = @{ en = 'There is no saved folder to put back.'; ar = 'مفيش فولدر محفوظ يترجع.' }
+$script:Str['wu.registryNote'] = @{ en = 'No registry key is touched by this. The component re-registration that some guides do is left out on purpose.'; ar = 'مفيش أي مفتاح ريجستري بيتلمس هنا. إعادة تسجيل المكوّنات اللي بعض الشروحات بتعملها متسابة برة عن قصد.' }
+
 # ---- maintenance strings ----
 $script:Str['mnt.title'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
 $script:Str['mnt.files'] = @{ en = 'System files'; ar = 'ملفات النظام' }
@@ -420,6 +538,7 @@ $script:Str['mnt.cantStart'] = @{ en = 'The maintenance task did not start.'; ar
 $script:Str['mnt.reportTitle'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
 $script:Str['mnt.reportNone'] = @{ en = 'No maintenance was run in this session.'; ar = 'مفيش صيانة اشتغلت في الجلسة دي.' }
 $script:Str['mnt.colStep'] = @{ en = 'Step'; ar = 'الخطوة' }
+$script:Str['mnt.colName'] = @{ en = 'Name'; ar = 'الاسم' }
 $script:Str['mnt.colCode'] = @{ en = 'Exit code'; ar = 'كود الخروج' }
 $script:Str['mnt.colMeaning'] = @{ en = 'What it means'; ar = 'معناه إيه' }
 $script:Str['mnt.colResult'] = @{ en = 'Result'; ar = 'النتيجة' }
@@ -484,12 +603,16 @@ $script:Str['frz.cause.disk'] = @{ en = 'A disk stopped responding.'; ar = 'قر
 $script:Str['frz.cause.whea'] = @{ en = 'A hardware error was reported by the machine check.'; ar = 'فيه خطأ عتاد اتسجل من الـmachine check.' }
 $script:Str['frz.cause.apphang'] = @{ en = '{0} stopped responding.'; ar = '{0} بطل يستجيب.' }
 $script:Str['frz.cause.power'] = @{ en = 'The PC stopped without writing a crash dump: power loss or a hard hang.'; ar = 'الكمبيوتر وقف من غير ما يكتب crash dump: قطع كهرباء أو تهنيج كامل.' }
+$script:Str['frz.cause.unexpected'] = @{ en = 'The PC went off on its own: no crash dump, so Windows could not record what happened. Power loss, a hard reset, or the battery cut out.'; ar = 'الكمبيوتر قفل لوحده: مفيش crash dump، فويندوز مالوش سجل بآخر لحظة. يا قطع كهرباء يا ريستارت بالإيد يا البطارية قطعت.' }
+$script:Str['frz.unexpectedLine'] = @{ en = '{0} unexpected shutdowns with no crash record: the PC went off on its own.'; ar = '{0} قفلات من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
+$script:Str['frz.unexpected1'] = @{ en = 'One unexpected shutdown with no crash record: the PC went off on its own.'; ar = 'قفلة واحدة من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
+$script:Str['frz.unexpected2'] = @{ en = 'Two unexpected shutdowns with no crash record: the PC went off on its own twice.'; ar = 'قفلتين من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده مرتين.' }
 $script:Str['frz.cause.unknown'] = @{ en = 'Windows recorded the stop, but nothing in the log points at a cause.'; ar = 'ويندوز سجل الوقفة، بس مفيش حاجة في اللوج بتشاور على سبب.' }
 $script:Str['frz.when'] = @{ en = 'When'; ar = 'امتى' }
 $script:Str['frz.what'] = @{ en = 'What Windows recorded'; ar = 'ويندوز سجل إيه' }
 $script:Str['frz.points'] = @{ en = 'What it points to'; ar = 'بيشاور على إيه' }
 $script:Str['frz.evidence'] = @{ en = 'Evidence'; ar = 'الدليل' }
-$script:Str['frz.source'] = @{ en = 'Source: System log events 41, 1001, 4101, 6008, 7, 11, 51, 129, 153, 17, 18, 19 and Application log event 1002, last {0} days.'; ar = 'المصدر: لوج النظام أحداث 41، 1001، 4101، 6008، 7، 11، 51، 129، 153، 17، 18، 19 ولوج البرامج حدث 1002، آخر {0} يوم.' }
+$script:Str['frz.source'] = @{ en = 'Source: System log, each event checked by the part of Windows that wrote it, last {0} days.'; ar = 'المصدر: لوج النظام، وكل حدث متأكد من الجزء اللي كتبه في ويندوز، آخر {0} يوم.' }
 $script:Str['frz.ev'] = @{ en = 'Event {0} from {1}'; ar = 'حدث {0} من {1}' }
 $script:Str['frz.noDump'] = @{ en = 'no crash dump was written'; ar = 'مفيش crash dump اتكتب' }
 $script:Str['frz.tdrDriver'] = @{ en = 'driver {0}'; ar = 'الدرايفر {0}' }
@@ -2734,6 +2857,147 @@ function Invoke-WorkerRepair {
     return @{ ok = (-not $anyBad); steps = $steps }
 }
 
+
+# =====================================================================
+# Windows Update repair: the sequence Reset-Windows-Update-Tool uses,
+# minus the part that edits the registry. Folders are moved aside, never
+# deleted, and can be put back.
+# =====================================================================
+function Get-WuRepairServices {
+    return @('wuauserv', 'bits', 'cryptsvc', 'msiserver', 'dosvc', 'usosvc')
+}
+
+function Get-WuRepairFolders {
+    $root = [string]$env:SystemRoot
+    if (-not $root) { try { $root = Join-Path ([string]$env:SystemDrive) 'Windows' } catch { $root = '' } }
+    $list = New-Object System.Collections.ArrayList
+    if (-not $root) { return ,$list }
+    foreach ($name in @('SoftwareDistribution', 'System32\catroot2')) {
+        $p = ''
+        try { $p = Join-Path $root $name } catch { $p = '' }
+        if ($p) { $null = $list.Add($p) }
+    }
+    return ,$list
+}
+
+function Get-SwapTargetName {
+    param([string]$Path, [datetime]$When)
+    $stamp = $When.ToString('yyyyMMdd-HHmmss')
+    return ($Path + '.old-' + $stamp)
+}
+
+function Invoke-FolderSwap {
+    param([string]$Path, [string]$Target)
+
+    $rec = @{ path = $Path; target = $Target; ok = $false; error = '' }
+    if (-not $Path -or -not $Target) { $rec.error = 'no path'; return $rec }
+    if (-not (Test-Path -LiteralPath $Path)) { $rec.error = 'missing'; return $rec }
+    try {
+        Move-Item -LiteralPath $Path -Destination $Target -Force -ErrorAction Stop
+        $rec.ok = $true
+    } catch {
+        $rec.error = [string]$_.Exception.Message
+    }
+    return $rec
+}
+
+function Restore-FolderSwap {
+    param([string]$Path)
+
+    $rec = @{ path = $Path; restored = $false; from = ''; error = '' }
+    if (-not $Path) { $rec.error = 'no path'; return $rec }
+    $parent = ''
+    try { $parent = Split-Path -Parent $Path } catch { $parent = '' }
+    $leaf = ''
+    try { $leaf = Split-Path -Leaf $Path } catch { $leaf = '' }
+    if (-not $parent -or -not $leaf) { $rec.error = 'bad path'; return $rec }
+    $cands = @()
+    try { $cands = @(Get-ChildItem -LiteralPath $parent -Directory -Filter ($leaf + '.old-*') -ErrorAction SilentlyContinue | Sort-Object -Property Name -Descending) } catch { $cands = @() }
+    if ($cands.Count -eq 0) { return $rec }
+    $from = $cands[0].FullName
+    # never overwrite something that is there now: move it aside first
+    if (Test-Path -LiteralPath $Path) {
+        $aside = Get-SwapTargetName -Path $Path -When (Get-Date)
+        $m = Invoke-FolderSwap -Path $Path -Target $aside
+        if (-not $m.ok) { $rec.error = [string]$m.error; return $rec }
+    }
+    try {
+        Move-Item -LiteralPath $from -Destination $Path -Force -ErrorAction Stop
+        $rec.restored = $true
+        $rec.from = $from
+    } catch {
+        $rec.error = [string]$_.Exception.Message
+    }
+    return $rec
+}
+
+function Invoke-WorkerWuRepair {
+    param([string]$PickPath)
+
+    Initialize-Language
+    $action = 'repair'
+    try {
+        if ($PickPath -and (Test-Path -LiteralPath $PickPath)) {
+            $raw = [System.IO.File]::ReadAllText($PickPath)
+            if ($raw) { $obj = $raw | ConvertFrom-Json; if ($obj.action) { $action = [string]$obj.action } }
+        }
+    } catch { $action = 'repair' }
+
+    $rec = @{ ok = $true; action = $action; services = (New-Object System.Collections.ArrayList); folders = (New-Object System.Collections.ArrayList); errors = (New-Object System.Collections.ArrayList) }
+
+    if ($action -eq 'undo') {
+        foreach ($p in (Get-WuRepairFolders)) {
+            $r = Restore-FolderSwap -Path $p
+            $null = $rec.folders.Add($r)
+            if (-not $r.restored -and $r.error) { $null = $rec.errors.Add([string]$r.error); $rec.ok = $false }
+        }
+        return $rec
+    }
+
+    # what is running now, so it can be started again
+    $wasRunning = @{}
+    foreach ($n in (Get-WuRepairServices)) {
+        $st = 'unknown'
+        try { $st = [string](Get-Service -Name $n -ErrorAction Stop).Status } catch { $st = 'not installed' }
+        $wasRunning[$n] = ($st -eq 'Running')
+        $null = $rec.services.Add(@{ name = $n; state = $st; phase = 'before' })
+    }
+
+    foreach ($n in (Get-WuRepairServices)) {
+        try {
+            $svc = Get-Service -Name $n -ErrorAction Stop
+            if ($svc.Status -eq 'Running') {
+                try { Stop-Service -Name $n -Force -ErrorAction Stop } catch {
+                    $null = $rec.errors.Add([string]$n + ': ' + [string]$_.Exception.Message)
+                }
+            }
+        } catch { }
+    }
+
+    foreach ($p in (Get-WuRepairFolders)) {
+        $target = Get-SwapTargetName -Path $p -When (Get-Date)
+        $r = Invoke-FolderSwap -Path $p -Target $target
+        $null = $rec.folders.Add($r)
+        if (-not $r.ok -and $r.error -ne 'missing') {
+            $null = $rec.errors.Add([string]$r.error)
+            $rec.ok = $false
+        }
+    }
+
+    foreach ($n in (Get-WuRepairServices)) {
+        if ([bool]$wasRunning[$n]) {
+            try { Start-Service -Name $n -ErrorAction Stop } catch { $null = $rec.errors.Add([string]$n + ': ' + [string]$_.Exception.Message) }
+        }
+    }
+
+    foreach ($n in (Get-WuRepairServices)) {
+        $st = 'unknown'
+        try { $st = [string](Get-Service -Name $n -ErrorAction Stop).Status } catch { $st = 'not installed' }
+        $null = $rec.services.Add(@{ name = $n; state = $st; phase = 'after' })
+    }
+    return $rec
+}
+
 function Invoke-WorkerHealth {
     Initialize-Language
     $h = Get-HealthReport
@@ -3280,6 +3544,58 @@ function Get-BugCheckMeaning {
     return [string]$e[$script:Lang]
 }
 
+function Get-FreezeProviderKey {
+    param([string]$Name)
+    $n = ([string]$Name).Trim().ToLowerInvariant()
+    if ($n.StartsWith('microsoft-windows-')) { $n = $n.Substring(18) }
+    return $n
+}
+
+# The one place that decides whether an event is a freeze record.
+# Provider plus ID, never the ID alone: the same number is written by
+# unrelated parts of Windows, and matching on it invents hardware faults.
+function Test-FreezeMatch {
+    param([string]$Provider, [int]$Id)
+
+    $p = Get-FreezeProviderKey $Provider
+    if ($p -eq 'disk') {
+        # disk 7 bad block, 11 controller error, 51 paging error, 153 retried io
+        if (@(7, 11, 51, 153) -contains $Id) { return 'disk' }
+        return ''
+    }
+    if ($p -eq 'storahci' -or $p -eq 'stornvme' -or $p -eq 'nvme') {
+        # 129: a reset was issued to the device
+        if ($Id -eq 129) { return 'disk' }
+        return ''
+    }
+    if ($p -eq 'whea-logger') {
+        if (@(17, 18, 19) -contains $Id) { return 'whea' }
+        return ''
+    }
+    if ($p -eq 'display') {
+        if ($Id -eq 4101) { return 'tdr' }
+        return ''
+    }
+    if ($p -eq 'kernel-power') {
+        if ($Id -eq 41) { return 'power' }
+        return ''
+    }
+    if ($p -eq 'eventlog') {
+        if ($Id -eq 6008) { return 'power' }
+        return ''
+    }
+    if ($p -eq 'wer-systemerrorreporting') {
+        # the only 1001 that carries a stop code
+        if ($Id -eq 1001) { return 'bugcheck' }
+        return ''
+    }
+    if ($p -eq 'application hang') {
+        if ($Id -eq 1002) { return 'apphang' }
+        return ''
+    }
+    return ''
+}
+
 function Convert-FreezeEvent {
     param($Event)
 
@@ -3288,6 +3604,7 @@ function Convert-FreezeEvent {
         id = 0
         source = ''
         level = 0
+        kind = ''
         bugcheck = -1
         param1 = ''
         app = ''
@@ -3297,12 +3614,14 @@ function Convert-FreezeEvent {
     try { $rec.id = [int]$Event.Id } catch { $rec.id = 0 }
     try { $rec.source = [string]$Event.ProviderName } catch { $rec.source = '' }
     try { $rec.level = [int]$Event.Level } catch { $rec.level = 0 }
+    try { $rec.kind = Test-FreezeMatch -Provider ([string]$rec.source) -Id ([int]$rec.id) } catch { $rec.kind = '' }
 
     $msg = ''
     try { $msg = [string]$Event.Message } catch { $msg = '' }
 
-    # 1001 (BugCheck) and 41 (Kernel-Power) both carry the code in their first field
-    if ($rec.id -eq 1001 -or $rec.id -eq 41) {
+    # only the crash records carry a stop code: WER 1001, and Kernel-Power 41
+    # which repeats it in its first field. No other event's first field is a code.
+    if ($rec.kind -eq 'bugcheck' -or $rec.kind -eq 'power') {
         $props = @()
         try { $props = @($Event.Properties) } catch { $props = @() }
         if ($props.Count -gt 0) {
@@ -3314,13 +3633,13 @@ function Convert-FreezeEvent {
     }
 
     # 4101: "Display driver nvlddmkm stopped responding and has successfully recovered."
-    if ($rec.id -eq 4101) {
+    if ($rec.kind -eq 'tdr') {
         $m = [regex]::Match($msg, 'Display driver (\S+)')
         if ($m.Success) { $rec.detail = $m.Groups[1].Value }
     }
 
     # 1002: the program that stopped responding
-    if ($rec.id -eq 1002) {
+    if ($rec.kind -eq 'apphang') {
         $props = @()
         try { $props = @($Event.Properties) } catch { $props = @() }
         if ($props.Count -gt 0) {
@@ -3345,17 +3664,26 @@ function Get-FreezeEvents {
     $out = New-Object System.Collections.ArrayList
     $start = (Get-Date).AddDays(-1 * $Days)
 
+    # the query is deliberately wide: the ID list alone would drag in unrelated
+    # events, so every candidate is then put through Test-FreezeMatch, which
+    # needs the provider as well.
     $sysIds = @(41, 1001, 4101, 6008, 7, 11, 51, 129, 153, 17, 18, 19)
     $ev = @()
-    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = $sysIds; StartTime = $start } -MaxEvents 400 -ErrorAction Stop) } catch { $ev = @() }
+    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = $sysIds; StartTime = $start } -MaxEvents 800 -ErrorAction Stop) } catch { $ev = @() }
     foreach ($e in $ev) {
-        try { $null = $out.Add((Convert-FreezeEvent $e)) } catch { }
+        try {
+            $rec = Convert-FreezeEvent $e
+            if ($rec.kind) { $null = $out.Add($rec) }
+        } catch { }
     }
 
     $ev2 = @()
     try { $ev2 = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1002; StartTime = $start } -MaxEvents 100 -ErrorAction Stop) } catch { $ev2 = @() }
     foreach ($e in $ev2) {
-        try { $null = $out.Add((Convert-FreezeEvent $e)) } catch { }
+        try {
+            $rec = Convert-FreezeEvent $e
+            if ($rec.kind) { $null = $out.Add($rec) }
+        } catch { }
     }
 
     return ,$out
@@ -3384,7 +3712,16 @@ function Group-FreezeEpisodes {
 
     $result = New-Object System.Collections.ArrayList
     foreach ($ep in $episodes) {
-        $ids = @($ep.events | ForEach-Object { [int]$_.id })
+        # a record that reached here without its kind is put through the same
+        # provider plus id test, so grouping can never fall back to the number alone
+        foreach ($e in $ep.events) {
+            if (-not [string]$e.kind) {
+                $k = ''
+                try { $k = Test-FreezeMatch -Provider ([string]$e.source) -Id ([int]$e.id) } catch { $k = '' }
+                try { $e.kind = $k } catch { }
+            }
+        }
+        $kinds = @($ep.events | ForEach-Object { [string]$_.kind })
         $cause = 'unknown'
         $arg = ''
         $bc = -1
@@ -3392,14 +3729,14 @@ function Group-FreezeEpisodes {
         $driver = ''
 
         foreach ($e in $ep.events) {
-            if ([int]$e.id -eq 1001 -and [int64]$e.bugcheck -gt 0) { $bc = [int64]$e.bugcheck }
-            if ([int]$e.id -eq 41 -and [int64]$e.bugcheck -gt 0 -and $bc -le 0) { $bc = [int64]$e.bugcheck }
-            if ([int]$e.id -eq 4101 -and -not $driver) { $driver = [string]$e.detail }
-            if ([int]$e.id -eq 1002 -and -not $app) { $app = [string]$e.app }
+            if ([string]$e.kind -eq 'bugcheck' -and [int64]$e.bugcheck -gt 0) { $bc = [int64]$e.bugcheck }
+            if ([string]$e.kind -eq 'power' -and [int64]$e.bugcheck -gt 0 -and $bc -le 0) { $bc = [int64]$e.bugcheck }
+            if ([string]$e.kind -eq 'tdr' -and -not $driver) { $driver = [string]$e.detail }
+            if ([string]$e.kind -eq 'apphang' -and -not $app) { $app = [string]$e.app }
         }
 
-        $hasStop = (($ids -contains 41) -or ($ids -contains 6008))
-        $hasTdr = ($ids -contains 4101)
+        $hasStop = ($kinds -contains 'power')
+        $hasTdr = ($kinds -contains 'tdr')
 
         if ($bc -gt 0) {
             $cause = 'bugcheck'
@@ -3407,15 +3744,16 @@ function Group-FreezeEpisodes {
             $cause = 'tdrpower'
         } elseif ($hasTdr) {
             $cause = 'tdr'
-        } elseif (($ids -contains 129) -or ($ids -contains 153) -or ($ids -contains 7) -or ($ids -contains 11) -or ($ids -contains 51)) {
+        } elseif ($kinds -contains 'disk') {
             $cause = 'disk'
-        } elseif (($ids -contains 17) -or ($ids -contains 18) -or ($ids -contains 19)) {
+        } elseif ($kinds -contains 'whea') {
             $cause = 'whea'
         } elseif ($app) {
             $cause = 'apphang'
             $arg = $app
-        } elseif (($ids -contains 41) -or ($ids -contains 6008)) {
-            $cause = 'power'
+        } elseif ($hasStop) {
+            # the PC went off with nothing written down: the case a person feels
+            $cause = 'unexpected'
         }
 
         $what = New-Object System.Collections.ArrayList
@@ -3460,6 +3798,7 @@ function Get-FreezeCauseText {
     if ($cause -eq 'whea') { return (T 'frz.cause.whea') }
     if ($cause -eq 'apphang') { return (T-Fmt 'frz.cause.apphang' @([string]$Episode.arg)) }
     if ($cause -eq 'power') { return (T 'frz.cause.power') }
+    if ($cause -eq 'unexpected') { return (T 'frz.cause.unexpected') }
     return (T 'frz.cause.unknown')
 }
 
@@ -3480,6 +3819,433 @@ function Format-TableCell {
     if ([regex]::IsMatch($t, '[\u0600-\u06FF]')) { return ('<span class="rtl">' + (Html-Text $t) + '</span>') }
     if ([regex]::IsMatch($t, '[A-Za-z0-9]')) { return ('<span class="ltr">' + (Html-Text $t) + '</span>') }
     return (Html-Text $t)
+}
+
+
+# =====================================================================
+# The health view, as content. One structure, drawn by the window and by
+# the report, so both say exactly the same thing.
+# A value that Windows did not report is "none", never a problem.
+# =====================================================================
+function New-HealthCard {
+    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source)
+    if ($null -eq $Metrics) { $Metrics = @() }
+    if ($null -eq $Lines) { $Lines = @() }
+    if ($null -eq $Details) { $Details = @() }
+    return @{
+        key = $Key; icon = $Icon; title = $Title; level = $Level; chip = $Chip
+        metrics = $Metrics; lines = $Lines; details = $Details; source = $Source
+    }
+}
+
+function Get-MetricLevelRank {
+    param([string]$Level)
+    if ($Level -eq 'bad') { return 3 }
+    if ($Level -eq 'warn') { return 2 }
+    if ($Level -eq 'ok') { return 1 }
+    return 0
+}
+
+function Get-WorstLevel {
+    param($Levels)
+    $best = 'none'
+    $rank = 0
+    foreach ($l in @($Levels)) {
+        $r = Get-MetricLevelRank ([string]$l)
+        if ($r -gt $rank) { $rank = $r; $best = [string]$l }
+    }
+    return $best
+}
+
+function New-Metric {
+    param([string]$Value, [string]$Unit, [string]$Label, [double]$Pct = -1, [string]$Level = 'ok')
+    return @{ value = $Value; unit = $Unit; label = $Label; pct = $Pct; level = $Level }
+}
+
+function Get-HealthModel {
+    param($H, $F, $M)
+
+    $cards = New-Object System.Collections.ArrayList
+    $stampText = ''
+    try { $stampText = ([datetime]::Parse([string]$H.stamp)).ToString('HH:mm') } catch { $stampText = (Get-Date).ToString('HH:mm') }
+    if (-not $stampText) { $stampText = (Get-Date).ToString('HH:mm') }
+
+    # ---------------- disks
+    $diskLevel = 'none'
+    $diskChip = (T 'vd.chip.none')
+    $diskMetrics = New-Object System.Collections.ArrayList
+    $diskLines = New-Object System.Collections.ArrayList
+    $diskDetails = New-Object System.Collections.ArrayList
+    $disks = $null
+    try { $disks = $H.disks } catch { $disks = $null }
+    if ($null -ne $disks -and $disks.Count -gt 0) {
+        $diskLevel = 'ok'
+        $d = $disks[0]
+        $diskName = [string]$d.model
+        if ([string]$d.media) { $diskName = $diskName + '  ·  ' + [string]$d.media }
+        if ($diskName) { $null = $diskLines.Add($diskName) }
+        $c = $null
+        try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
+        $null = $diskMetrics.Add((New-Metric -Value ([string]$d.sizeGb) -Unit (T 'cd.gb') -Label (T 'cd.capacity')))
+        $healthWord = Get-HealthWord ([string]$d.health)
+        $null = $diskMetrics.Add((New-Metric -Value $healthWord -Unit '' -Label (T 'cd.health')))
+        if ($null -ne $c -and [string]$c['temp'].status -eq 'available') {
+            $null = $diskMetrics.Add((New-Metric -Value ([string]$c['temp'].value) -Unit (T 'cd.celsius') -Label (T 'cd.temp')))
+        }
+        if ($null -ne $c -and [string]$c['wear'].status -eq 'available') {
+            $wearNum = 0.0
+            try { $wearNum = [double](([string]$c['wear'].value) -replace '[^0-9\.]', '') } catch { $wearNum = 0 }
+            $null = $diskMetrics.Add((New-Metric -Value (([string]$c['wear'].value) -replace '[^0-9\.]', '') -Unit (T 'cd.pct') -Label (T 'cd.wear') -Pct $wearNum))
+            if ($wearNum -ge 80) { $diskLevel = 'bad' }
+            elseif ($wearNum -ge 50) { if ((Get-MetricLevelRank $diskLevel) -lt 2) { $diskLevel = 'warn' } }
+        }
+        if ([string]$d.health -and [string]$d.health -ne 'Healthy') { $diskLevel = 'bad' }
+        # the counters Windows did not report
+        $missing = New-Object System.Collections.ArrayList
+        foreach ($pair in @(@('powerOn', 'cd.powerOn'), @('readErrors', 'cd.readErr'), @('writeErrors', 'cd.writeErr'))) {
+            $v = $null
+            if ($null -ne $c) { $v = $c[$pair[0]] }
+            if ($null -eq $v -or [string]$v.status -ne 'available') {
+                $null = $missing.Add((T $pair[1]))
+            } else {
+                $null = $diskDetails.Add((T $pair[1]) + ': ' + [string]$v.value)
+            }
+        }
+        if ($missing.Count -gt 0) { $null = $diskLines.Add((T 'cd.directSoon')) }
+        if ([string]$d.health) { $diskDetails.Add(((T 'cd.health') + ': ' + (Get-HealthWord ([string]$d.health))))
+        }
+        if ($null -ne $c -and [string]$c['temp'].status -eq 'available') {
+            $null = $diskDetails.Add(((T 'cd.temp') + ': ' + [string]$c['temp'].value + ' ' + (T 'cd.celsius')))
+        }
+        if ($null -ne $c -and [string]$c['wear'].status -eq 'available') {
+            $null = $diskDetails.Add(((T 'cd.wear') + ': ' + [string]$c['wear'].value))
+        }
+        $null = $diskDetails.Add((T 'cd.detailsSource') -f 'Get-StorageReliabilityCounter')
+        foreach ($d2 in $disks) {
+            if ($d2 -eq $d) { continue }
+            $null = $diskLines.Add([string]$d2.model + '  ' + [string]$d2.sizeGb + ' ' + (T 'cd.gb') + '  ' + (Get-HealthWord ([string]$d2.health)))
+        }
+    }
+
+    # ---------------- battery
+    $battLevel = 'none'
+    $battMetrics = New-Object System.Collections.ArrayList
+    $battLines = New-Object System.Collections.ArrayList
+    $battDetails = New-Object System.Collections.ArrayList
+    $b = $null
+    try { $b = $H.battery } catch { $b = $null }
+    if ($null -ne $b -and [bool]$b.present) {
+        $bv = $null
+        try { $bv = ConvertTo-HealthMap $b.values } catch { $bv = $null }
+        $hp = -1
+        try { $hp = [int]$b.healthPct } catch { $hp = -1 }
+        if ($hp -ge 0) {
+            $null = $battMetrics.Add((New-Metric -Value ([string]$hp) -Unit (T 'cd.pct') -Label (T 'cd.battHealth') -Pct $hp))
+            if ($hp -ge 80) { $battLevel = 'ok'; $null = $battLines.Add((T 'cd.battGood')) }
+            elseif ($hp -ge 60) { $battLevel = 'warn'; $null = $battLines.Add((T 'cd.battWatch')) }
+            else { $battLevel = 'bad'; $null = $battLines.Add((T 'cd.battBad')) }
+        } else {
+            $battLevel = 'none'
+        }
+        $designNum = 0
+        $fullNum = 0
+        try { $designNum = [int64]$b.design } catch { $designNum = 0 }
+        try { $fullNum = [int64]$b.full } catch { $fullNum = 0 }
+        if ($designNum -gt 0) {
+            $null = $battMetrics.Add((New-Metric -Value ([string]$designNum) -Unit (T 'cd.mwh') -Label (T 'cd.design')))
+        }
+        if ($fullNum -gt 0) {
+            $null = $battMetrics.Add((New-Metric -Value ([string]$fullNum) -Unit (T 'cd.mwh') -Label (T 'cd.full')))
+        }
+        if ($null -ne $bv -and [string]$bv['cycles'].status -eq 'available') {
+            $null = $battMetrics.Add((New-Metric -Value ([string]$bv['cycles'].value) -Unit '' -Label (T 'cd.cycles')))
+        }
+        if ($null -ne $bv -and [string]$bv['charge'].status -eq 'available') {
+            $chargeNum = 0.0
+            try { $chargeNum = [double](([string]$bv['charge'].value) -replace '[^0-9\.]', '') } catch { $chargeNum = 0 }
+            $null = $battMetrics.Add((New-Metric -Value ([string]$chargeNum) -Unit (T 'cd.pct') -Label (T 'cd.charge') -Pct $chargeNum))
+        }
+        $null = $battDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcBattery'))
+        $null = $battDetails.Add('powercfg /batteryreport /XML')
+    } else {
+        $null = $battLines.Add((T 'cd.noBattery'))
+    }
+
+    # ---------------- memory
+    $memLevel = 'none'
+    $memMetrics = New-Object System.Collections.ArrayList
+    $memLines = New-Object System.Collections.ArrayList
+    $memDetails = New-Object System.Collections.ArrayList
+    $mm = $null
+    try { $mm = $H.memory } catch { $mm = $null }
+    if ($null -ne $mm -and $mm.modules.Count -gt 0) {
+        $memLevel = 'ok'
+        $null = $memMetrics.Add((New-Metric -Value ([string]$mm.totalGb) -Unit (T 'cd.gb') -Label (T 'cd.total')))
+        $null = $memMetrics.Add((New-Metric -Value ([string]$mm.modules.Count) -Unit '' -Label (T 'cd.modules')))
+        $spd = ''
+        try { $spd = [string]$mm.modules[0].speed } catch { $spd = '' }
+        if ($spd) { $null = $memMetrics.Add((New-Metric -Value $spd -Unit 'MHz' -Label (T 'cd.speed'))) }
+        foreach ($mod in $mm.modules) {
+            # a technical line: GB and MHz stay latin and the whole line reads left to right
+            $modLine = [string]$mod.slot + ': ' + [string]$mod.sizeGb + ' GB, ' + [string]$mod.speed + ' MHz, ' + [string]$mod.maker + ' ' + [string]$mod.part
+            $null = $memDetails.Add((Format-BidiWhole $modLine.Trim()))
+        }
+        $null = $memLines.Add((T 'cd.memNote'))
+        $null = $memDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcMemory'))
+    }
+
+    # ---------------- freezes
+    $frzLevel = 'none'
+    $frzMetrics = New-Object System.Collections.ArrayList
+    $frzLines = New-Object System.Collections.ArrayList
+    $frzDetails = New-Object System.Collections.ArrayList
+    $fr = $F
+    if ($null -eq $fr) { try { $fr = $H.freezes } catch { $fr = $null } }
+    if ($null -ne $fr) {
+        $days = 14
+        try { $days = [int]$fr.days } catch { $days = 14 }
+        $eps = $null
+        try { $eps = $fr.episodes } catch { $eps = $null }
+        $n = 0
+        if ($null -ne $eps) { $n = @($eps).Count }
+        $frzLevel = 'ok'
+        if ($n -eq 0) {
+            $null = $frzLines.Add((T-Fmt 'cd.frzNone' @([string]$days)))
+        } else {
+            $null = $frzMetrics.Add((New-Metric -Value ([string]$n) -Unit '' -Label (T 'cd.records')))
+            $last = $null
+            $offCount = 0
+            foreach ($ep in @($eps)) {
+                $when = ''
+                try { $when = ([datetime]$ep.time).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+                $causeLine = Get-FreezeCauseText $ep
+                if ([string]$ep.cause -eq 'bugcheck') {
+                    $bm = ''
+                    try { $bm = Get-BugCheckMeaning ([int64]$ep.bugcheck) } catch { $bm = '' }
+                    if ($bm) { $causeLine = $causeLine + ' ' + $bm }
+                }
+                $null = $frzDetails.Add($when + '  ' + $causeLine)
+                # the event list is Latin and numbers: its own line, read left to right
+                if ([string]$ep.what) { $null = $frzDetails.Add('    ' + (Format-BidiWhole ([string]$ep.what))) }
+                if ($null -eq $last) { $last = $ep }
+                # the case a person feels: the PC went off with nothing written down
+                if ([string]$ep.cause -eq 'unexpected' -or [string]$ep.cause -eq 'power') { $offCount = $offCount + 1 }
+                # a real disk, hardware or crash record is the serious one
+                if ([string]$ep.cause -eq 'bugcheck' -or [string]$ep.cause -eq 'whea' -or [string]$ep.cause -eq 'disk') { $frzLevel = 'bad' }
+                elseif ($frzLevel -ne 'bad') { $frzLevel = 'warn' }
+            }
+            if ($offCount -eq 1) { $null = $frzLines.Add((T 'frz.unexpected1')) }
+            elseif ($offCount -eq 2) { $null = $frzLines.Add((T 'frz.unexpected2')) }
+            elseif ($offCount -gt 2) { $null = $frzLines.Add((T-Fmt 'frz.unexpectedLine' @([string]$offCount))) }
+            if ($n -gt 0) {
+                # Arabic keeps a numeric date; English spells the month, so neither guesses
+                $lastFmt = 'dd MMM'
+                if (Test-ArabicMode) { $lastFmt = 'dd/MM' }
+                try { $null = $frzMetrics.Add((New-Metric -Value (([datetime]$eps[$n - 1].time).ToString($lastFmt)) -Unit '' -Label (T 'cd.lastStop'))) } catch { }
+            }
+        }
+        $null = $frzDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcLog'))
+    }
+
+    # ---------------- system errors
+    $errLevel = 'none'
+    $errMetrics = New-Object System.Collections.ArrayList
+    $errLines = New-Object System.Collections.ArrayList
+    $errDetails = New-Object System.Collections.ArrayList
+    $e = $null
+    try { $e = $H.errors } catch { $e = $null }
+    if ($null -ne $e) {
+        $errLevel = 'ok'
+        $crit = 0
+        $errCount = 0
+        try { $crit = [int]$e.critical } catch { $crit = 0 }
+        try { $errCount = [int]$e.error } catch { $errCount = 0 }
+        $null = $errMetrics.Add((New-Metric -Value ([string]$crit) -Unit '' -Label (T 'cd.critical')))
+        $null = $errMetrics.Add((New-Metric -Value ([string]$errCount) -Unit '' -Label (T 'cd.errorsCount')))
+        $null = $errMetrics.Add((New-Metric -Value ([string]$e.days) -Unit '' -Label (T 'cd.days')))
+        $groups = $null
+        try { $groups = $e.groups } catch { $groups = $null }
+        if ($null -ne $groups -and @($groups).Count -gt 0) {
+            $top = @($groups)[0]
+            $null = $errLines.Add((T-Fmt 'cd.topLine' @([string]$top.source, [string]$top.id, [string]$top.count)))
+            # a service that failed to start or a DCOM timeout is noise until it is not:
+            # it gets "worth a look", never red, unless it is a storage or hardware record
+            foreach ($g in @($groups)) {
+                $gid = 0
+                try { $gid = [int]$g.id } catch { $gid = 0 }
+                $when = ''
+                try { $when = ([datetime]$g.last).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+                $line = (T-Fmt 'diag.errGroup' @([string]$g.source, [string]$g.id, [string]$g.count, $when))
+                $note = Get-ErrorNote $gid
+                if ($note) { $line = $line + '  ' + $note }
+                $null = $errDetails.Add($line)
+                if (@(7, 11, 51, 129, 153, 17, 18, 19, 41, 1001) -contains $gid) { $errLevel = 'bad' }
+                elseif ($errLevel -ne 'bad') { $errLevel = 'warn' }
+            }
+        } else {
+            $null = $errLines.Add((T-Fmt 'cd.errNone' @([string]$e.days)))
+        }
+    }
+
+    # ---------------- maintenance
+    $mntLevel = 'none'
+    $mntMetrics = New-Object System.Collections.ArrayList
+    $mntLines = New-Object System.Collections.ArrayList
+    $mntDetails = New-Object System.Collections.ArrayList
+    if ($null -ne $M) {
+        $mr = $null
+        try { $mr = $M['repair'] } catch { $mr = $null }
+        if ($null -ne $mr) {
+            $mntLevel = 'ok'
+            foreach ($st in @($mr.steps)) {
+                $res = (T 'mnt.stepOk')
+                if (-not [bool]$st.ok) { $res = (T 'mnt.stepFailed'); $mntLevel = 'warn' }
+                $lbl = [string]$st.id
+                if ($lbl -eq 'dism') { $lbl = (T 'mnt.dism') }
+                if ($lbl -eq 'sfc') { $lbl = (T 'mnt.sfc') }
+                if ($lbl -eq 'chkdsk') { $lbl = (T 'mnt.disk') }
+                $null = $mntDetails.Add($lbl + ': ' + $res + ', ' + (Get-ExitMeaning -Step ([string]$st.id) -Code ([int]$st.code)))
+            }
+        }
+    }
+    if ($null -eq $M -or $mntMetrics.Count -eq 0) {
+        if ($null -eq $M) { $null = $mntLines.Add((T 'cd.maintNever')) }
+    }
+
+    # ---------------- the cards, in order
+    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'Get-StorageReliabilityCounter'))
+    $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg'))
+    $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory'))
+    $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
+    $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log'))
+    $null = $cards.Add((New-HealthCard -Key 'maint' -Icon 'gear' -Title (T 'cd.maint') -Level $mntLevel -Chip (Get-HealthChip $mntLevel) -Metrics $mntMetrics -Lines $mntLines -Details $mntDetails -Source ''))
+
+    # ---------------- the one line at the top
+    $counted = 0
+    foreach ($card in $cards) { if ([string]$card.level -eq 'warn' -or [string]$card.level -eq 'bad') { $counted = $counted + 1 } }
+    $overall = Get-WorstLevel @($cards | ForEach-Object { $_.level })
+    $title = ''
+    $sub = ''
+    if ($overall -eq 'bad') {
+        $title = (T-Fmt 'vd.bad' @([string]$counted))
+        if ($counted -eq 1) { $title = (T 'vd.bad1') }
+        if ($counted -eq 2) { $title = (T 'vd.bad2') }
+        $sub = (T-Fmt 'vd.sub.bad' @($stampText))
+    } elseif ($overall -eq 'warn') {
+        $title = (T-Fmt 'vd.warn' @([string]$counted))
+        if ($counted -eq 1) { $title = (T 'vd.warn1') }
+        if ($counted -eq 2) { $title = (T 'vd.warn2') }
+        $sub = (T-Fmt 'vd.sub.warn' @($stampText))
+    } else {
+        $title = (T 'vd.ok')
+        $sub = (T-Fmt 'vd.sub.ok' @($stampText))
+    }
+
+    return @{
+        level = $overall
+        title = $title
+        subtitle = $sub
+        stamp = $stampText
+        cards = $cards
+        elevated = $(try { [bool]$H.elevated } catch { $false })
+    }
+}
+
+function Get-HealthChip {
+    param([string]$Level)
+    if ($Level -eq 'bad') { return (T 'vd.chip.bad') }
+    if ($Level -eq 'warn') { return (T 'vd.chip.warn') }
+    if ($Level -eq 'ok') { return (T 'vd.chip.ok') }
+    return (T 'vd.chip.none')
+}
+
+
+function Get-HealthIconSvg {
+    param([string]$Kind)
+    $open = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">'
+    if ($Kind -eq 'disk') {
+        return $open + '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="12" r="2.2"/><line x1="14" y1="9" x2="18" y2="9"/><line x1="14" y1="12" x2="18" y2="12"/><line x1="14" y1="15" x2="18" y2="15"/></svg>'
+    }
+    if ($Kind -eq 'battery') {
+        return $open + '<rect x="2" y="7" width="17" height="10" rx="2"/><rect x="20" y="10" width="2" height="4" rx="1"/><rect x="4.5" y="9.5" width="8" height="5" rx="1" fill="currentColor" stroke="none"/></svg>'
+    }
+    if ($Kind -eq 'memory') {
+        return $open + '<rect x="5" y="8" width="14" height="8" rx="1.5"/><line x1="8" y1="16" x2="8" y2="19"/><line x1="12" y1="16" x2="12" y2="19"/><line x1="16" y1="16" x2="16" y2="19"/><line x1="9" y1="5" x2="9" y2="8"/><line x1="15" y1="5" x2="15" y2="8"/></svg>'
+    }
+    if ($Kind -eq 'freeze') {
+        return $open + '<line x1="12" y1="3" x2="12" y2="21"/><line x1="4.5" y1="7.5" x2="19.5" y2="16.5"/><line x1="19.5" y1="7.5" x2="4.5" y2="16.5"/><circle cx="12" cy="12" r="2.4"/></svg>'
+    }
+    if ($Kind -eq 'error') {
+        return $open + '<path d="M12 3.5 21.5 20H2.5z"/><line x1="12" y1="10" x2="12" y2="14.5"/><circle cx="12" cy="17.2" r="0.9" fill="currentColor" stroke="none"/></svg>'
+    }
+    return $open + '<circle cx="12" cy="12" r="3.2"/><line x1="12" y1="2.5" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="21.5" y2="12"/><line x1="5.2" y1="5.2" x2="7.7" y2="7.7"/><line x1="16.3" y1="16.3" x2="18.8" y2="18.8"/><line x1="18.8" y1="5.2" x2="16.3" y2="7.7"/><line x1="7.7" y1="16.3" x2="5.2" y2="18.8"/></svg>'
+}
+
+function Add-HealthCardsHtml {
+    param($Lines, $Model)
+
+    $lvl = [string]$Model.level
+    $null = $Lines.Add('<div class="banner ' + $lvl + '">')
+    $null = $Lines.Add('<div class="t">' + (Html-Text ([string]$Model.title)) + '</div>')
+    $null = $Lines.Add('<div class="s">' + (Html-Text ([string]$Model.subtitle)) + '</div>')
+    $null = $Lines.Add('</div>')
+
+    $null = $Lines.Add('<div class="cards">')
+    foreach ($card in @($Model.cards)) {
+        $cl = [string]$card.level
+        $chipClass = 'none'
+        if ($cl -eq 'ok') { $chipClass = 'ok' }
+        if ($cl -eq 'warn') { $chipClass = 'warn' }
+        if ($cl -eq 'bad') { $chipClass = 'bad' }
+        $null = $Lines.Add('<div class="card">')
+        $null = $Lines.Add('<div class="h">' + (Get-HealthIconSvg ([string]$card.icon)) + '<div class="ti">' + (Html-Text ([string]$card.title)) + '</div><span class="chip ' + $chipClass + '">' + (Html-Text ([string]$card.chip)) + '</span></div>')
+
+        $metrics = @($card.metrics)
+        if ($metrics.Count -gt 0) {
+            $null = $Lines.Add('<div class="metrics">')
+            foreach ($mt in $metrics) {
+                $null = $Lines.Add('<div class="metric">')
+                $unit = ''
+                if ([string]$mt.unit) {
+                    $sep = ' '
+                    if ([string]$mt.unit -eq '%' -or [string]$mt.unit -eq ([string](T 'cd.celsius'))) { $sep = '' }
+                    $unit = $sep + '<span class="u">' + (Html-Text ([string]$mt.unit)) + '</span>'
+                }
+                $null = $Lines.Add('<div class="v">' + (Html-Text ([string]$mt.value)) + $unit + '</div>')
+                $null = $Lines.Add('<div class="l">' + (Html-Text ([string]$mt.label)) + '</div>')
+                if ([double]$mt.pct -ge 0) {
+                    $pw = [double]$mt.pct
+                    if ($pw -gt 100) { $pw = 100 }
+                    if ($pw -lt 0) { $pw = 0 }
+                    $mcls = 'meter'
+                    if ([string]$mt.level -eq 'warn') { $mcls = 'meter warn' }
+                    if ([string]$mt.level -eq 'bad') { $mcls = 'meter bad' }
+                    $null = $Lines.Add('<div class="' + $mcls + '"><div class="f" style="width:' + [string][math]::Round($pw) + '%"></div></div>')
+                }
+                $null = $Lines.Add('</div>')
+            }
+            $null = $Lines.Add('</div>')
+        }
+
+        foreach ($ln in @($card.lines)) {
+            if ([string]$ln) { $null = $Lines.Add('<div class="line">' + (Html-Text ([string]$ln)) + '</div>') }
+        }
+
+        $details = @($card.details)
+        if ($details.Count -gt 0) {
+            $null = $Lines.Add('<details><summary>' + (Html-Text (T 'vd.details')) + '</summary><div class="d">')
+            foreach ($dd in $details) {
+                $line = [string]$dd
+                if (-not $line) { continue }
+                $cls = 'dline'
+                if ([regex]::IsMatch($line, '[\u0600-\u06FF]')) { $cls = 'dline rtl' }
+                $null = $Lines.Add('<div class="' + $cls + '">' + (Html-Text $line) + '</div>')
+            }
+            $null = $Lines.Add('</div></details>')
+        }
+        $null = $Lines.Add('</div>')
+    }
+    $null = $Lines.Add('</div>')
 }
 
 function Add-HtmlTable {
@@ -3577,6 +4343,31 @@ function Write-Reports {
            'table.rt th,table.rt td{text-align:right}' +
            'table.rt th span.ltr,table.rt td span.ltr{direction:ltr;unicode-bidi:isolate;text-align:left;display:inline-block}' +
            'table.rt th span.rtl,table.rt td span.rtl{direction:rtl;unicode-bidi:isolate;text-align:right}' +
+           '.banner{border-radius:10px;padding:18px 20px;margin:14px 0 18px;border:1px solid transparent}' +
+           '.banner .t{font-size:22px;font-weight:700;line-height:1.2}' +
+           '.banner .s{font-size:13px;margin-top:6px;opacity:.85}' +
+           '.banner.ok{background:#e8f5ec;border-color:#bfe3cb;color:#0b5132}' +
+           '.banner.warn{background:#fef6e0;border-color:#f0dca8;color:#6b4a00}' +
+           '.banner.bad{background:#fdecea;border-color:#f3c4bf;color:#7a1d17}' +
+           '.cards{display:grid;grid-template-columns:1fr;gap:12px}' +
+           '.card{background:#fff;border:1px solid #e3e6ea;border-radius:10px;padding:14px 16px}' +
+           '.card .h{display:flex;align-items:center;gap:10px;margin-bottom:10px}' +
+           '.card .h .ic{width:26px;height:26px;flex:0 0 26px;color:#41506b}' +
+           '.card .h .ti{font-size:15px;font-weight:600;flex:1}' +
+           '.chip{font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}' +
+           '.chip.ok{background:#e6f4ea;color:#0f7b3e}.chip.warn{background:#fef3c7;color:#8a5a00}' +
+           '.chip.bad{background:#fce8e6;color:#b3261e}.chip.none{background:#eef1f5;color:#44506b}' +
+           '.metrics{display:flex;flex-wrap:wrap;gap:22px;margin:4px 0 6px}' +
+           '.metric{min-width:104px}' +
+           '.metric .v{font-size:24px;font-weight:700;line-height:1.1}' +
+           '.metric .v .u{font-size:13px;font-weight:600;opacity:.65}' +
+           '.metric .l{font-size:12px;color:#667085;margin-top:2px}' +
+           '.meter{height:6px;border-radius:3px;background:#eef1f5;margin-top:8px;overflow:hidden;width:104px}' +
+           '.meter .f{height:6px;border-radius:3px;background:#2563eb}' +
+           '.meter.warn .f{background:#b7791f}.meter.bad .f{background:#b3261e}' +
+           '.line{font-size:12.5px;color:#475467;margin-top:6px}' +
+           'details{margin-top:8px}summary{cursor:pointer;font-size:12.5px;color:#1a56db;outline:none}' +
+           'details .d{font-size:12px;color:#475467;margin-top:6px}' +'.dline{font-family:Consolas,monospace;direction:ltr;text-align:left;line-height:1.7}' +'.dline.rtl{font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:12.5px;direction:rtl;text-align:right;line-height:1.9}' +
            '.small{color:#666;font-size:12px}pre{background:#f6f8fa;border:1px solid #e3e6ea;padding:10px;font-size:12px;overflow:auto}'
 
     $null = $html.Add('<!DOCTYPE html>')
@@ -3797,132 +4588,28 @@ function Write-Reports {
     }
     Add-HtmlTable -Lines $html -Headers @((T 'rep.colHardware'), (T 'rep.colCurrent'), (T 'rep.colSource'), (T 'rep.colPage')) -Rows $vRows
 
-    # Health check
+    # Health check, drawn as cards: one verdict line first, then one card per section
     $health = $State['Health']
     if ($null -eq $health) {
         try { $health = Get-HealthReport; $State['Health'] = $health } catch { $health = $null }
     }
     $null = $html.Add('<h2>' + (Html-Text (T 'rep.healthTitle')) + '</h2>')
     if ($null -ne $health) {
-        $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.healthNote')) + '</div>')
-        $null = $html.Add('<h3>' + (Html-Text (T 'diag.disks')) + '</h3>')
-        if ($null -eq $health.disks -or $health.disks.Count -eq 0) {
-            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.noDisks')) + '</div>')
+        $fr = $null
+        try { $fr = $health.freezes } catch { $fr = $null }
+        if ($null -eq $fr) { try { $fr = $State['Freezes'] } catch { $fr = $null } }
+        $mnt = $null
+        try { $mnt = $State['Maintenance'] } catch { $mnt = $null }
+        $model = $null
+        try { $model = Get-HealthModel -H $health -F $fr -M $mnt } catch { $model = $null }
+        if ($null -ne $model) {
+            Add-HealthCardsHtml -Lines $html -Model $model
         } else {
-            $hdRows = New-Object System.Collections.ArrayList
-            $cellText = {
-                param($V)
-                if ($null -eq $V) { return (Get-StatusWord 'unavailable') }
-                if ([string]$V.status -eq 'available' -and [string]$V.value -ne '') { return [string]$V.value }
-                return (Get-StatusWord ([string]$V.status))
-            }
-            foreach ($d in $health.disks) {
-                $vname = (T 'diag.v.ok')
-                if ([string]$d.verdict -eq 'watch') { $vname = (T 'diag.v.watch') }
-                if ([string]$d.verdict -eq 'act') { $vname = (T 'diag.v.act') }
-                $c = $null
-                try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
-                $errText = '-'
-                $wearText = '-'
-                $tempText = '-'
-                if ($null -ne $c -and $c.Count -gt 0) {
-                    $errText = (& $cellText $c['readErrors']) + ' / ' + (& $cellText $c['writeErrors'])
-                    $wearText = (& $cellText $c['wear'])
-                    $tempText = (& $cellText $c['temp'])
-                }
-                $null = $hdRows.Add(@(
-                    ([string]$d.model + '  (' + [string]$d.media + ', ' + [string]$d.sizeGb + ' GB)'),
-                    (Get-HealthWord ([string]$d.health)),
-                    $tempText,
-                    $wearText,
-                    $errText,
-                    $vname
-                ))
-            }
-            Add-HtmlTable -Lines $html -Headers @((T 'rep.colDisk'), (T 'diag.health'), (T 'rep.colTemp'), (T 'rep.colWear'), (T 'rep.colErrors'), (T 'rep.colVerdict')) -Rows $hdRows
-            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('Get-StorageReliabilityCounter', (Get-StatusWord 'available')))) + '</div>')
-        }
-        $null = $html.Add('<h3>' + (Html-Text (T 'diag.battery')) + '</h3>')
-        $b = $health.battery
-        if ($null -eq $b -or -not [bool]$b.present) {
-            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.noBattery')) + '</div>')
-        } else {
-            $hbRows = New-Object System.Collections.ArrayList
-            if ($b.name) { $null = $hbRows.Add(@((T 'rep.batteryName'), [string]$b.name)) }
-            $null = $hbRows.Add(@((T 'diag.design'), (T-Fmt 'diag.mWh' @([string]$b.design))))
-            $null = $hbRows.Add(@((T 'diag.full'), (T-Fmt 'diag.mWh' @([string]$b.full))))
-            if ([int]$b.healthPct -ge 0) { $null = $hbRows.Add(@((T 'diag.battHealth'), (T-Fmt 'diag.pct' @([string]$b.healthPct)))) }
-            if ([string]$b.cycles -ne '') { $null = $hbRows.Add(@((T 'diag.cycles'), [string]$b.cycles)) }
-            Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value')) -Rows $hbRows
-            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('powercfg /batteryreport /XML', (Get-StatusWord ([string]$b.status))))) + '</div>')
-        }
-        $null = $html.Add('<h3>' + (Html-Text (T 'diag.memory')) + '</h3>')
-        $m = $health.memory
-        if ($null -ne $m) {
-            $hmRows = New-Object System.Collections.ArrayList
-            foreach ($mod in $m.modules) {
-                $null = $hmRows.Add(@(
-                    [string]$mod.slot,
-                    ([string]$mod.sizeGb + ' GB'),
-                    ([string]$mod.speed + ' MHz'),
-                    [string]$mod.maker,
-                    [string]$mod.part
-                ))
-            }
-            Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), 'GB', 'MHz', (T 'col.provider'), (T 'rep.colNote')) -Rows $hmRows
-            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('Win32_PhysicalMemory', (Get-StatusWord ([string]$m.status))))) + '</div>')
-            $null = $html.Add('<div class="small">' + (Html-Text (T 'diag.memNote')) + '</div>')
-        }
-        $null = $html.Add('<h3>' + (Html-Text (T 'diag.errors')) + '</h3>')
-        $e = $health.errors
-        if ($null -eq $e) {
             $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
-        } elseif ([int]$e.critical -eq 0 -and [int]$e.error -eq 0) {
-            $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.errNone')) + '</div>')
-        } else {
-            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'diag.errCount' @([string]$e.critical, [string]$e.error))) + '</div>')
-            $heRows = New-Object System.Collections.ArrayList
-            foreach ($g in $e.groups) {
-                $when = ''
-                try { $when = ([datetime]$g.last).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
-                $null = $heRows.Add(@([string]$g.source, [string]$g.id, [string]$g.count, $when, (Get-ErrorNote ([int]$g.id))))
-            }
-            Add-HtmlTable -Lines $html -Headers @((T 'col.provider'), 'ID', (T 'rep.colNo'), (T 'col.date'), (T 'rep.colNote')) -Rows $heRows
         }
-        $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('System log, Level 1 and 2', (Get-StatusWord 'available')))) + '</div>')
+        $null = $html.Add('<div class="small">' + (Html-Text (T 'vd.readonly')) + ' ' + (Html-Text (T 'rep.healthNote')) + '</div>')
     } else {
         $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
-    }
-
-    # Freezes and crashes
-    $null = $html.Add('<h2>' + (Html-Text (T 'frz.title')) + '</h2>')
-    $fr = $null
-    try { $fr = $health.freezes } catch { $fr = $null }
-    if ($null -eq $fr) { try { $fr = $State['Freezes'] } catch { $fr = $null } }
-    if ($null -eq $fr) {
-        $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
-    } else {
-        $days = 14
-        try { $days = [int]$fr.days } catch { $days = 14 }
-        $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'frz.source' @([string]$days))) + '</div>')
-        $eps = $null
-        try { $eps = $fr.episodes } catch { $eps = $null }
-        if ($null -eq $eps -or $eps.Count -eq 0) {
-            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'frz.none' @([string]$days))) + '</div>')
-        } else {
-            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'frz.count' @([string]$eps.Count, [string]$days))) + '</div>')
-            $hfRows = New-Object System.Collections.ArrayList
-            foreach ($ep in $eps) {
-                $when = ''
-                try { $when = ([datetime]$ep.time).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
-                $causeText = (Get-FreezeCauseText $ep)
-                $meaning = ''
-                if ([string]$ep.cause -eq 'bugcheck') { $meaning = Get-BugCheckMeaning ([int64]$ep.bugcheck) }
-                if ($meaning) { $causeText = $causeText + ' ' + $meaning }
-                $null = $hfRows.Add(@($when, $causeText, [string]$ep.what))
-            }
-            Add-HtmlTable -Lines $html -Headers @((T 'frz.when'), (T 'frz.points'), (T 'frz.evidence')) -Rows $hfRows
-        }
     }
 
     # Maintenance
@@ -3933,7 +4620,9 @@ function Write-Reports {
         $mClean = $null
         try { $mRepair = $mnt['repair'] } catch { $mRepair = $null }
         try { $mClean = $mnt['cleanup'] } catch { $mClean = $null }
-        if ($null -ne $mRepair -or $null -ne $mClean) {
+        $mWu = $null
+        try { $mWu = $mnt['wu'] } catch { $mWu = $null }
+        if ($null -ne $mRepair -or $null -ne $mClean -or $null -ne $mWu) {
             $null = $html.Add('<h2>' + (Html-Text (T 'mnt.reportTitle')) + '</h2>')
         }
         if ($null -ne $mRepair) {
@@ -3960,6 +4649,29 @@ function Write-Reports {
                 ))
             }
             Add-HtmlTable -Lines $html -Headers @((T 'mnt.colStep'), 'Command', (T 'mnt.colCode'), (T 'mnt.colMeaning'), (T 'mnt.colResult')) -Rows $mrRows
+        }
+
+        if ($null -ne $mWu) {
+            $null = $html.Add('<h3>' + (Html-Text (T 'wu.title')) + '</h3>')
+            $mwRows = New-Object System.Collections.ArrayList
+            foreach ($sv in @($mWu.services)) {
+                $phase = (T 'rep.colBefore')
+                if ([string]$sv.phase -eq 'after') { $phase = (T 'rep.colAfter') }
+                $null = $mwRows.Add(@([string]$sv.name, $phase, [string]$sv.state))
+            }
+            if ($mwRows.Count -gt 0) {
+                Add-HtmlTable -Lines $html -Headers @((T 'mnt.colName'), (T 'mnt.colStep'), (T 'mnt.colResult')) -Rows $mwRows
+            }
+            $mfRows = New-Object System.Collections.ArrayList
+            foreach ($fd in @($mWu.folders)) {
+                $what = (T 'wu.folderMissing')
+                if ([bool]$fd.ok) { $what = [string]$fd.target }
+                if ([string]$fd.error -and [string]$fd.error -ne 'missing') { $what = [string]$fd.error }
+                $null = $mfRows.Add(@([string]$fd.path, $what))
+            }
+            if ($mfRows.Count -gt 0) {
+                Add-HtmlTable -Lines $html -Headers @((T 'rep.folder'), (T 'mnt.colResult')) -Rows $mfRows
+            }
         }
         if ($null -ne $mClean) {
             $null = $html.Add('<h3>' + (Html-Text (T 'mnt.cleanupTitle')) + '</h3>')
@@ -4273,6 +4985,8 @@ if ($Mode -eq 'Worker') {
             $payload = Invoke-WorkerCleanupRun -PickPath $PickFile
         } elseif ($WorkerTask -eq 'Repair') {
             $payload = Invoke-WorkerRepair -PickPath $PickFile -LogPath ($OutFile + '.log')
+        } elseif ($WorkerTask -eq 'WuRepair') {
+            $payload = Invoke-WorkerWuRepair -PickPath $PickFile
         } else {
             $payload = Invoke-WorkerSearch
         }
@@ -4830,61 +5544,486 @@ function Apply-Language {
 }
 
 
+function New-CardBitmap {
+    param([string]$Kind, [int]$Size, $Color)
+    $bmp = New-Object System.Drawing.Bitmap($Size, $Size)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $k = [double]$Size / 24.0
+        $pen = New-Object System.Drawing.Pen($Color, [single](1.8 * $k))
+        $brush = New-Object System.Drawing.SolidBrush($Color)
+        $pt = { param($x, $y) New-Object System.Drawing.PointF([single]($x * $k), [single]($y * $k)) }
+        if ($Kind -eq 'disk') {
+            $g.DrawRectangle($pen, [single](3 * $k), [single](4 * $k), [single](18 * $k), [single](16 * $k))
+            $g.DrawEllipse($pen, [single](6 * $k), [single](9 * $k), [single](5 * $k), [single](5 * $k))
+            $g.DrawLine($pen, [single](13 * $k), [single](9 * $k), [single](18 * $k), [single](9 * $k))
+            $g.DrawLine($pen, [single](13 * $k), [single](12 * $k), [single](18 * $k), [single](12 * $k))
+            $g.DrawLine($pen, [single](13 * $k), [single](15 * $k), [single](18 * $k), [single](15 * $k))
+        } elseif ($Kind -eq 'battery') {
+            $g.DrawRectangle($pen, [single](2 * $k), [single](7 * $k), [single](17 * $k), [single](10 * $k))
+            $g.DrawRectangle($pen, [single](19.5 * $k), [single](10 * $k), [single](2.5 * $k), [single](4 * $k))
+            $g.FillRectangle($brush, [single](4.5 * $k), [single](9.5 * $k), [single](8 * $k), [single](5 * $k))
+        } elseif ($Kind -eq 'memory') {
+            $g.DrawRectangle($pen, [single](5 * $k), [single](8 * $k), [single](14 * $k), [single](8 * $k))
+            $g.DrawLine($pen, [single](8 * $k), [single](16 * $k), [single](8 * $k), [single](19 * $k))
+            $g.DrawLine($pen, [single](12 * $k), [single](16 * $k), [single](12 * $k), [single](19 * $k))
+            $g.DrawLine($pen, [single](16 * $k), [single](16 * $k), [single](16 * $k), [single](19 * $k))
+            $g.DrawLine($pen, [single](9 * $k), [single](5 * $k), [single](9 * $k), [single](8 * $k))
+            $g.DrawLine($pen, [single](15 * $k), [single](5 * $k), [single](15 * $k), [single](8 * $k))
+        } elseif ($Kind -eq 'freeze') {
+            $g.DrawLine($pen, [single](12 * $k), [single](3 * $k), [single](12 * $k), [single](21 * $k))
+            $g.DrawLine($pen, [single](4.5 * $k), [single](7.5 * $k), [single](19.5 * $k), [single](16.5 * $k))
+            $g.DrawLine($pen, [single](19.5 * $k), [single](7.5 * $k), [single](4.5 * $k), [single](16.5 * $k))
+        } elseif ($Kind -eq 'error') {
+            $tri = New-Object 'System.Drawing.PointF[]' 3
+            $tri[0] = (& $pt 12 3.5)
+            $tri[1] = (& $pt 21.5 20)
+            $tri[2] = (& $pt 2.5 20)
+            $g.DrawPolygon($pen, $tri)
+            $g.DrawLine($pen, [single](12 * $k), [single](10 * $k), [single](12 * $k), [single](14.5 * $k))
+            $g.FillEllipse($brush, [single](11.2 * $k), [single](16.2 * $k), [single](1.8 * $k), [single](1.8 * $k))
+        } else {
+            $g.DrawEllipse($pen, [single](8.8 * $k), [single](8.8 * $k), [single](6.4 * $k), [single](6.4 * $k))
+            $g.DrawLine($pen, [single](12 * $k), [single](2.5 * $k), [single](12 * $k), [single](6 * $k))
+            $g.DrawLine($pen, [single](12 * $k), [single](18 * $k), [single](12 * $k), [single](21.5 * $k))
+            $g.DrawLine($pen, [single](2.5 * $k), [single](12 * $k), [single](6 * $k), [single](12 * $k))
+            $g.DrawLine($pen, [single](18 * $k), [single](12 * $k), [single](21.5 * $k), [single](12 * $k))
+            $g.DrawLine($pen, [single](5.2 * $k), [single](5.2 * $k), [single](7.7 * $k), [single](7.7 * $k))
+            $g.DrawLine($pen, [single](16.3 * $k), [single](16.3 * $k), [single](18.8 * $k), [single](18.8 * $k))
+            $g.DrawLine($pen, [single](18.8 * $k), [single](5.2 * $k), [single](16.3 * $k), [single](7.7 * $k))
+            $g.DrawLine($pen, [single](7.7 * $k), [single](16.3 * $k), [single](5.2 * $k), [single](18.8 * $k))
+        }
+        $pen.Dispose()
+        $brush.Dispose()
+    } catch { } finally {
+        try { $g.Dispose() } catch { }
+    }
+    return $bmp
+}
+
 function Show-Health {
     if ($S['Busy']) {
         try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
         return
     }
+    $ar = Test-ArabicMode
     $hf = New-Object System.Windows.Forms.Form
     $hf.Text = (T 'diag.title')
-    $hf.ClientSize = New-Object System.Drawing.Size(780, 560)
+    $hf.ClientSize = New-Object System.Drawing.Size(880, 690)
     $hf.StartPosition = 'CenterParent'
     $hf.MinimizeBox = $false
     $hf.ShowInTaskbar = $false
     $hf.Font = New-Object System.Drawing.Font('Segoe UI', 9)
     $hf.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
+    if ($ar) { $hf.RightToLeft = 'Yes' }
 
-    $hBox = New-Object System.Windows.Forms.TextBox
-    $hBox.Multiline = $true
-    $hBox.ReadOnly = $true
-    $hBox.ScrollBars = 'Vertical'
-    $hBox.WordWrap = $false
-    $hBox.Location = New-Object System.Drawing.Point(14, 14)
-    $hBox.Size = New-Object System.Drawing.Size(752, 486)
-    $hBox.BackColor = [System.Drawing.Color]::White
-    $hBox.Font = New-Object System.Drawing.Font('Consolas', 9)
-    if (Test-ArabicMode) { $hBox.RightToLeft = 'Yes' }
-    $hBox.Text = (T 'diag.working')
-    $hf.Controls.Add($hBox)
+    $fBig = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
+    $fVal = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
+    $fUnit = New-Object System.Drawing.Font('Segoe UI', 9)
+    $fCap = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $fTitle = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
+    $fBody = New-Object System.Drawing.Font('Segoe UI', 9)
+    $fMono = New-Object System.Drawing.Font('Consolas', 8.5)
+    $fDetail = $fMono
+    if ($ar) { $fDetail = New-Object System.Drawing.Font('Segoe UI', 8.5) }
+
+    $hUi = @{
+        cards = New-Object System.Collections.ArrayList
+        stack = $null
+        banner = $null
+        footer = $null
+        width = 832
+    }
+
+    # a two row table: the cards take everything, the buttons keep their strip
+    $hRoot = New-Object System.Windows.Forms.TableLayoutPanel
+    $hRoot.Dock = 'Fill'
+    $hRoot.ColumnCount = 1
+    $hRoot.RowCount = 2
+$null = $hRoot.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+$null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+$null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 58)))
+    $hf.Controls.Add($hRoot)
+
+    $hStack = New-Object System.Windows.Forms.Panel
+    $hStack.Dock = 'Fill'
+    $hStack.AutoScroll = $true
+    $hStack.BackColor = [System.Drawing.Color]::FromArgb(244, 246, 248)
+    $hStack.Padding = New-Object System.Windows.Forms.Padding(0)
+    $hRoot.Controls.Add($hStack, 0, 0)
+    $hUi.stack = $hStack
+
+    $hFooter = New-Object System.Windows.Forms.FlowLayoutPanel
+    $hFooter.Dock = 'Fill'
+    $hFooter.FlowDirection = 'RightToLeft'
+    $hFooter.WrapContents = $false
+    $hFooter.BackColor = [System.Drawing.Color]::White
+    $hFooter.Padding = New-Object System.Windows.Forms.Padding(10, 12, 10, 10)
+    $hRoot.Controls.Add($hFooter, 0, 1)
 
     $hRun = New-Object System.Windows.Forms.Button
     $hRun.Text = (T 'diag.run')
-    $hRun.Location = New-Object System.Drawing.Point(14, 512)
-    $hRun.Size = New-Object System.Drawing.Size(130, 32)
+    $hRun.Size = New-Object System.Drawing.Size(150, 32)
     $hRun.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
     $hRun.ForeColor = [System.Drawing.Color]::White
     $hRun.FlatStyle = 'Flat'
     $hRun.FlatAppearance.BorderSize = 0
-    $hf.Controls.Add($hRun)
+    $hFooter.Controls.Add($hRun)
 
     $hAdmin = New-Object System.Windows.Forms.Button
     $hAdmin.Text = (T 'admin.button')
-    $hAdmin.Location = New-Object System.Drawing.Point(152, 512)
-    $hAdmin.Size = New-Object System.Drawing.Size(180, 32)
-    $hf.Controls.Add($hAdmin)
+    $hAdmin.Size = New-Object System.Drawing.Size(190, 32)
+    $hFooter.Controls.Add($hAdmin)
     if (Test-Admin) { $hAdmin.Visible = $false }
 
     $hReport = New-Object System.Windows.Forms.Button
     $hReport.Text = (T 'btn.report')
-    $hReport.Location = New-Object System.Drawing.Point(540, 512)
-    $hReport.Size = New-Object System.Drawing.Size(120, 32)
-    $hf.Controls.Add($hReport)
+    $hReport.Size = New-Object System.Drawing.Size(130, 32)
+    $hFooter.Controls.Add($hReport)
 
     $hClose = New-Object System.Windows.Forms.Button
     $hClose.Text = (T 'btn.close')
-    $hClose.Location = New-Object System.Drawing.Point(668, 512)
-    $hClose.Size = New-Object System.Drawing.Size(98, 32)
-    $hf.Controls.Add($hClose)
+    $hClose.Size = New-Object System.Drawing.Size(100, 32)
+    $hFooter.Controls.Add($hClose)
+
+    # one place that lays the cards out from the top, used after every change
+    $hRelayout = {
+        $w = $hStack.ClientSize.Width
+        if ($w -lt 320) { $w = 320 }
+        $cardW = $w - 28
+        $hUi.width = $cardW
+        $y = 14
+        if ($null -ne $hUi.banner) {
+            $hUi.banner.Location = New-Object System.Drawing.Point(14, $y)
+            $hUi.banner.Size = New-Object System.Drawing.Size($cardW, 84)
+            $y = $y + 84 + 12
+        }
+        foreach ($c in $hUi.cards) {
+            $h = 70
+            try { $h = $c.GetPreferredSize((New-Object System.Drawing.Size($cardW, 0))).Height } catch { $h = 70 }
+            if ($h -lt 70) { $h = 70 }
+            $c.Location = New-Object System.Drawing.Point(14, $y)
+            $c.Size = New-Object System.Drawing.Size($cardW, $h)
+            $y = $y + $h + 12
+        }
+        $hStack.AutoScrollMinSize = New-Object System.Drawing.Size(0, ($y + 10))
+    }
+
+    # builds one card: icon + title + chip, big numbers, lines, folded details
+    $hMakeCard = {
+        param($Card)
+        $cardW = $hUi.width
+        $inner = $cardW - 28
+        $tbl = New-Object System.Windows.Forms.TableLayoutPanel
+        $tbl.ColumnCount = 1
+        $tbl.RowCount = 0
+        $tbl.AutoSize = $false
+        $tbl.Width = $cardW
+        $tbl.Padding = New-Object System.Windows.Forms.Padding(14, 12, 14, 12)
+        $tbl.BackColor = [System.Drawing.Color]::White
+        $tbl.Margin = New-Object System.Windows.Forms.Padding(0)
+
+        $head = New-Object System.Windows.Forms.TableLayoutPanel
+        $head.ColumnCount = 3
+        $head.RowCount = 1
+$null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Absolute, 34)))
+$null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 100)))
+$null = $head.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::AutoSize)))
+$null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::Absolute, 30)))
+        $head.Height = 30
+        $head.Margin = New-Object System.Windows.Forms.Padding(0)
+
+        $pic = New-Object System.Windows.Forms.PictureBox
+        $pic.Size = New-Object System.Drawing.Size(26, 26)
+        $pic.SizeMode = 'CenterImage'
+        $pic.Margin = New-Object System.Windows.Forms.Padding(0, 1, 0, 0)
+        $col = [System.Drawing.Color]::FromArgb(65, 80, 107)
+        if ([string]$Card.level -eq 'bad') { $col = [System.Drawing.Color]::FromArgb(179, 38, 30) }
+        if ([string]$Card.level -eq 'warn') { $col = [System.Drawing.Color]::FromArgb(160, 105, 0) }
+        try { $pic.Image = New-CardBitmap -Kind ([string]$Card.icon) -Size 24 -Color $col } catch { }
+        $head.Controls.Add($pic, 0, 0)
+
+        $lt = New-Object System.Windows.Forms.Label
+        $lt.Text = [string]$Card.title
+        $lt.Font = $fTitle
+        $lt.AutoSize = $false
+        $lt.Dock = 'Fill'
+        $lt.TextAlign = 'MiddleLeft'
+        if ($ar) { $lt.TextAlign = 'MiddleRight' }
+        $lt.Margin = New-Object System.Windows.Forms.Padding(4, 0, 10, 0)
+        $head.Controls.Add($lt, 1, 0)
+
+        $chip = New-Object System.Windows.Forms.Label
+        $chip.Text = '  ' + [string]$Card.chip + '  '
+        $chip.Font = $fCap
+        $chip.AutoSize = $true
+        $chip.Dock = 'None'
+        $chip.TextAlign = 'MiddleCenter'
+        $chip.Margin = New-Object System.Windows.Forms.Padding(0, 2, 0, 2)
+        $chip.Padding = New-Object System.Windows.Forms.Padding(8, 3, 8, 3)
+        if ([string]$Card.level -eq 'ok') { $chip.BackColor = [System.Drawing.Color]::FromArgb(230, 244, 234); $chip.ForeColor = [System.Drawing.Color]::FromArgb(15, 123, 62) }
+        elseif ([string]$Card.level -eq 'warn') { $chip.BackColor = [System.Drawing.Color]::FromArgb(254, 243, 199); $chip.ForeColor = [System.Drawing.Color]::FromArgb(138, 90, 0) }
+        elseif ([string]$Card.level -eq 'bad') { $chip.BackColor = [System.Drawing.Color]::FromArgb(252, 232, 230); $chip.ForeColor = [System.Drawing.Color]::FromArgb(179, 38, 30) }
+        else { $chip.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245); $chip.ForeColor = [System.Drawing.Color]::FromArgb(68, 80, 107) }
+        $head.Controls.Add($chip, 2, 0)
+
+        $tbl.RowCount = 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+        $head.Dock = 'Top'
+        $tbl.Controls.Add($head, 0, 0)
+
+        $metrics = @($Card.metrics)
+        if ($metrics.Count -gt 0) {
+            $row = New-Object System.Windows.Forms.FlowLayoutPanel
+            $row.FlowDirection = 'LeftToRight'
+            $row.WrapContents = $true
+            $row.AutoSize = $true
+            $row.Dock = 'Top'
+            $row.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+            $row.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 2)
+            $row.Width = $inner
+            foreach ($mt in $metrics) {
+                $box = New-Object System.Windows.Forms.Panel
+                $box.Size = New-Object System.Drawing.Size(126, 78)
+                $box.Margin = New-Object System.Windows.Forms.Padding(0, 0, 6, 6)
+
+                $top = New-Object System.Windows.Forms.FlowLayoutPanel
+                $top.FlowDirection = 'LeftToRight'
+                $top.WrapContents = $false
+                $top.AutoSize = $true
+                $top.AutoSizeMode = 'GrowAndShrink'
+                $top.Dock = 'Top'
+                $top.Height = 36
+                $top.Margin = New-Object System.Windows.Forms.Padding(0)
+
+                $lv = New-Object System.Windows.Forms.Label
+                $lv.Text = [string]$mt.value
+                $lv.Font = $fVal
+                $lv.AutoSize = $true
+                $lv.Margin = New-Object System.Windows.Forms.Padding(0)
+                $top.Controls.Add($lv)
+
+                if ([string]$mt.unit) {
+                    $lu = New-Object System.Windows.Forms.Label
+                    $lu.Text = [string]$mt.unit
+                    $lu.Font = $fUnit
+                    $lu.ForeColor = [System.Drawing.Color]::FromArgb(110, 120, 135)
+                    $lu.AutoSize = $true
+                    $lu.Margin = New-Object System.Windows.Forms.Padding(3, 16, 0, 0)
+                    $top.Controls.Add($lu)
+                }
+                $box.Controls.Add($top)
+
+                $lc = New-Object System.Windows.Forms.Label
+                $lc.Text = [string]$mt.label
+                $lc.Font = $fCap
+                $lc.ForeColor = [System.Drawing.Color]::FromArgb(102, 112, 133)
+                $lc.AutoSize = $false
+                $lc.Size = New-Object System.Drawing.Size(126, 18)
+                $lc.TextAlign = 'MiddleLeft'
+                if ($ar) { $lc.TextAlign = 'MiddleRight' }
+                $lc.Location = New-Object System.Drawing.Point(0, 36)
+                $box.Controls.Add($lc)
+
+                if ([double]$mt.pct -ge 0) {
+                    $track = New-Object System.Windows.Forms.Panel
+                    $track.Size = New-Object System.Drawing.Size(110, 6)
+                    $mx = 0
+                    if ($ar) { $mx = 126 - 110 - 8 }
+                    $track.Location = New-Object System.Drawing.Point($mx, 60)
+                    $track.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245)
+                    $fillW = [int]([math]::Round(110.0 * ([double]$mt.pct / 100.0)))
+                    if ($fillW -gt 110) { $fillW = 110 }
+                    if ($fillW -lt 1) { $fillW = 1 }
+                    $fill = New-Object System.Windows.Forms.Panel
+                    $fill.Size = New-Object System.Drawing.Size($fillW, 6)
+                    $fill.Location = New-Object System.Drawing.Point(0, 0)
+                    $fill.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+                    if ([string]$mt.level -eq 'warn') { $fill.BackColor = [System.Drawing.Color]::FromArgb(183, 121, 31) }
+                    if ([string]$mt.level -eq 'bad') { $fill.BackColor = [System.Drawing.Color]::FromArgb(179, 38, 30) }
+                    $track.Controls.Add($fill)
+                    $box.Controls.Add($track)
+                }
+                $row.Controls.Add($box)
+            }
+            $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+            $tbl.Controls.Add($row, 0, $tbl.RowCount - 1)
+        }
+
+        foreach ($ln in @($Card.lines)) {
+            if (-not [string]$ln) { continue }
+            $lb = New-Object System.Windows.Forms.Label
+            $lb.Text = [string]$ln
+            $lb.Font = $fBody
+            $lb.ForeColor = [System.Drawing.Color]::FromArgb(71, 84, 103)
+            $lb.AutoSize = $true
+            $lb.Dock = 'Top'
+            $lb.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+            $lb.Margin = New-Object System.Windows.Forms.Padding(0, 6, 0, 0)
+            $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+            $tbl.Controls.Add($lb, 0, $tbl.RowCount - 1)
+        }
+
+        $details = @($Card.details)
+        if ($details.Count -gt 0) {
+            $dl = New-Object System.Windows.Forms.Label
+            $dl.Text = ($details -join "`r`n")
+            $dl.Font = $fDetail
+            $dl.ForeColor = [System.Drawing.Color]::FromArgb(90, 100, 115)
+            $dl.AutoSize = $true
+            $dl.Dock = 'Top'
+            $dl.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+            $dl.Margin = New-Object System.Windows.Forms.Padding(0, 8, 0, 0)
+            $dl.Visible = $false
+
+            $tg = New-Object System.Windows.Forms.LinkLabel
+            $tg.Text = (T 'vd.details')
+            $tg.Font = $fBody
+            $tg.AutoSize = $true
+            $tg.Dock = 'Top'
+            $tg.LinkColor = [System.Drawing.Color]::FromArgb(26, 86, 219)
+            $tg.Margin = New-Object System.Windows.Forms.Padding(0, 10, 0, 0)
+            $tg.Add_Click({
+                try {
+                    $dl.Visible = -not $dl.Visible
+                    $dl.Parent.PerformLayout()
+                    & $hRelayout
+                } catch { }
+            })
+
+            $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+            $tbl.Controls.Add($tg, 0, $tbl.RowCount - 1)
+            $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+            $tbl.Controls.Add($dl, 0, $tbl.RowCount - 1)
+        }
+
+        return $tbl
+    }
+
+    # draws the whole window from the model
+    $hRender = {
+        param($Model)
+        $hStack.SuspendLayout()
+        try {
+            $hStack.Controls.Clear()
+            $hUi.cards = New-Object System.Collections.ArrayList
+            $hUi.banner = $null
+            $cardW = $hStack.ClientSize.Width - 28
+            if ($cardW -lt 320) { $cardW = 832 }
+            $hUi.width = $cardW
+
+            $lvl = 'none'
+            $bt = (T 'diag.working')
+            $bs = ''
+            if ($null -ne $Model) {
+                $lvl = [string]$Model.level
+                $bt = [string]$Model.title
+                $bs = [string]$Model.subtitle
+            }
+
+            $bn = New-Object System.Windows.Forms.Panel
+            $bn.Size = New-Object System.Drawing.Size($cardW, 84)
+            $bn.Location = New-Object System.Drawing.Point(14, 14)
+            $bn.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245)
+            $bn.ForeColor = [System.Drawing.Color]::FromArgb(40, 48, 63)
+            if ($lvl -eq 'ok') { $bn.BackColor = [System.Drawing.Color]::FromArgb(232, 245, 236); $bn.ForeColor = [System.Drawing.Color]::FromArgb(11, 81, 50) }
+            if ($lvl -eq 'warn') { $bn.BackColor = [System.Drawing.Color]::FromArgb(254, 246, 224); $bn.ForeColor = [System.Drawing.Color]::FromArgb(107, 74, 0) }
+            if ($lvl -eq 'bad') { $bn.BackColor = [System.Drawing.Color]::FromArgb(253, 236, 234); $bn.ForeColor = [System.Drawing.Color]::FromArgb(122, 29, 23) }
+
+            $bt1 = New-Object System.Windows.Forms.Label
+            $bt1.Text = $bt
+            $bt1.Font = $fBig
+            $bt1.AutoSize = $false
+            $bt1.Size = New-Object System.Drawing.Size(($cardW - 36), 34)
+            $bt1.TextAlign = 'MiddleLeft'
+            if ($ar) { $bt1.TextAlign = 'MiddleRight' }
+            $bt1.Location = New-Object System.Drawing.Point(18, 12)
+            $bn.Controls.Add($bt1)
+
+            $bt2 = New-Object System.Windows.Forms.Label
+            $bt2.Text = $bs
+            $bt2.Font = $fBody
+            $bt2.AutoSize = $false
+            $bt2.Size = New-Object System.Drawing.Size(($cardW - 36), 24)
+            $bt2.TextAlign = 'MiddleLeft'
+            if ($ar) { $bt2.TextAlign = 'MiddleRight' }
+            $bt2.Location = New-Object System.Drawing.Point(18, 48)
+            $bn.Controls.Add($bt2)
+
+            $hStack.Controls.Add($bn)
+            $hUi.banner = $bn
+
+            if ($null -ne $Model) {
+                foreach ($card in @($Model.cards)) {
+                    $p = & $hMakeCard $card
+                    $hStack.Controls.Add($p)
+                    $null = $hUi.cards.Add($p)
+                }
+                try { if ([bool]$Model.elevated) { $hAdmin.Visible = $false } } catch { }
+            }
+            & $hRelayout
+        } catch {
+            # the whole failure goes to the log, because this is the one place that
+            # can only be diagnosed from a machine that is not this one
+            $err = $_
+            try {
+                $type = ''
+                $msg = ''
+                $stack = ''
+                try { $type = [string]$err.Exception.GetType().FullName } catch { $type = 'unknown type' }
+                try { $msg = [string]$err.Exception.Message } catch { $msg = '' }
+                try { $stack = [string]$err.ScriptStackTrace } catch { $stack = '' }
+                Log-Line ('health cards could not be drawn: ' + $type + ': ' + $msg)
+                if ($err.Exception.InnerException) {
+                    Log-Line ('health cards inner: ' + [string]$err.Exception.InnerException.GetType().FullName + ': ' + [string]$err.Exception.InnerException.Message)
+                }
+                Log-Line ('health cards at: ' + ($stack -replace "`r?`n", ' | '))
+                Log-Line ('health cards host: PowerShell ' + [string]$PSVersionTable.PSVersion + ', .NET ' + [string][System.Environment]::Version)
+            } catch { }
+            try { & $hPlain (T 'diag.cardsFailed') } catch { }
+        } finally {
+            $hStack.ResumeLayout($true)
+        }
+    }
+
+    # The plain list: the same data, used when the cards cannot be drawn.
+    $hPlain = {
+        param([string]$Notice)
+        $hStack.SuspendLayout()
+        try {
+            $hStack.Controls.Clear()
+            $hUi.cards = New-Object System.Collections.ArrayList
+            $hUi.banner = $null
+            $tb = New-Object System.Windows.Forms.TextBox
+            $tb.Multiline = $true
+            $tb.ReadOnly = $true
+            $tb.ScrollBars = 'Vertical'
+            $tb.WordWrap = $false
+            $tb.Font = $fMono
+            $tb.Dock = 'Fill'
+            $tb.BackColor = [System.Drawing.Color]::White
+            if ($ar) { $tb.RightToLeft = 'Yes' }
+            $lines = New-Object System.Collections.ArrayList
+            if ($Notice) { $null = $lines.Add($Notice); $null = $lines.Add('') }
+            $body = @()
+            try { $body = Format-HealthText $S['Health'] $S['Freezes'] } catch { $body = @() }
+            if ($null -eq $S['Health']) { $body = @((T 'diag.failed')) }
+            foreach ($ln in $body) { $null = $lines.Add([string]$ln) }
+            $tb.Text = ($lines -join "`r`n")
+            $hStack.Controls.Add($tb)
+            try {
+                if ($null -ne $S['Health'] -and [bool]$S['Health'].elevated) { $hAdmin.Visible = $false }
+            } catch { }
+        } catch { } finally {
+            $hStack.ResumeLayout($true)
+        }
+    }
 
     # One place that reads the worker's answer and draws it, used by both runs.
     $hApply = {
@@ -4905,21 +6044,20 @@ function Show-Health {
         if ($null -eq $S['Freezes'] -and $null -ne $S['Health']) {
             try { if ($S['Health'].freezes) { $S['Freezes'] = $S['Health'].freezes } } catch { }
         }
-        $lines = Format-HealthText $S['Health'] $S['Freezes']
-        $hBox.Text = ($lines -join "`r`n")
-        try {
-            if ($null -ne $S['Health'] -and [bool]$S['Health'].elevated) { $hAdmin.Visible = $false }
-        } catch { }
+        $model = $null
+        try { $model = Get-HealthModel -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { $model = $null }
+        & $hRender $model
+        if ($null -eq $model) { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'Driver Tool', 'OK', 'Warning') }
     }
 
     $hRunCheck = {
-        $hBox.Text = (T 'diag.working')
+        & $hRender $null
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
         try {
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath ''
             if (-not $ok) {
-                $hBox.Text = (T 'diag.failed')
+                $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'Driver Tool', 'OK', 'Warning')
                 return
             }
             $proc = $S['WorkerProc']
@@ -4933,19 +6071,19 @@ function Show-Health {
             & $hApply $out
             Log-Line 'health check: finished'
         } catch {
-            $hBox.Text = (T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message
             Log-Line ('health check failed: ' + $_.Exception.Message)
+            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'Driver Tool', 'OK', 'Warning') } catch { }
         }
     }
 
     $hRunElevated = {
-        $hBox.Text = (T 'diag.working')
+        & $hRender $null
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
         try {
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath '' -Elevated
             if (-not $ok) {
-                $hBox.Text = (T 'admin.refused')
+                $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.refused'), 'Driver Tool', 'OK', 'Information')
                 Log-Line 'health check: the administrator prompt was refused'
                 return
             }
@@ -4958,8 +6096,8 @@ function Show-Health {
             & $hApply $out
             Log-Line 'health check: finished (elevated)'
         } catch {
-            $hBox.Text = (T 'admin.failed') + "`r`n`r`n" + [string]$_.Exception.Message
             Log-Line ('health check elevated failed: ' + $_.Exception.Message)
+            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'Driver Tool', 'OK', 'Warning') } catch { }
         }
     }
 
@@ -4972,6 +6110,7 @@ function Show-Health {
         } catch { }
     })
     $hClose.Add_Click({ try { $hf.Close() } catch { } })
+    $hStack.Add_Resize({ try { & $hRelayout } catch { } })
 
     $hf.Add_Shown({ try { & $hRunCheck } catch { } })
     try { $null = $hf.ShowDialog($form) } catch { }
@@ -4986,7 +6125,7 @@ function Show-Maintenance {
     }
     $mf = New-Object System.Windows.Forms.Form
     $mf.Text = (T 'mnt.title')
-    $mf.ClientSize = New-Object System.Drawing.Size(720, 560)
+    $mf.ClientSize = New-Object System.Drawing.Size(720, 690)
     $mf.StartPosition = 'CenterParent'
     $mf.MinimizeBox = $false
     $mf.ShowInTaskbar = $false
@@ -5055,9 +6194,41 @@ function Show-Maintenance {
     $bClean.Enabled = $false
     $gTemp.Controls.Add($bClean)
 
+    $gWu = New-Object System.Windows.Forms.GroupBox
+    $gWu.Text = (T 'wu.title')
+    $gWu.Location = New-Object System.Drawing.Point(14, 394)
+    $gWu.Size = New-Object System.Drawing.Size(692, 128)
+    $mf.Controls.Add($gWu)
+
+    $lWuNote = New-Object System.Windows.Forms.Label
+    $lWuNote.Text = (T 'wu.note')
+    $lWuNote.Location = New-Object System.Drawing.Point(14, 20)
+    $lWuNote.Size = New-Object System.Drawing.Size(660, 48)
+    $lWuNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+    $gWu.Controls.Add($lWuNote)
+
+    $bWuRepair = New-Object System.Windows.Forms.Button
+    $bWuRepair.Text = (T 'wu.repair')
+    $bWuRepair.Location = New-Object System.Drawing.Point(14, 76)
+    $bWuRepair.Size = New-Object System.Drawing.Size(190, 28)
+    $gWu.Controls.Add($bWuRepair)
+
+    $bWuUndo = New-Object System.Windows.Forms.Button
+    $bWuUndo.Text = (T 'wu.undo')
+    $bWuUndo.Location = New-Object System.Drawing.Point(212, 76)
+    $bWuUndo.Size = New-Object System.Drawing.Size(150, 28)
+    $gWu.Controls.Add($bWuUndo)
+
+    $lWuNote2 = New-Object System.Windows.Forms.Label
+    $lWuNote2.Text = (T 'wu.registryNote')
+    $lWuNote2.Location = New-Object System.Drawing.Point(374, 76)
+    $lWuNote2.Size = New-Object System.Drawing.Size(300, 40)
+    $lWuNote2.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
+    $gWu.Controls.Add($lWuNote2)
+
     $lStatus = New-Object System.Windows.Forms.Label
     $lStatus.Text = ''
-    $lStatus.Location = New-Object System.Drawing.Point(14, 394)
+    $lStatus.Location = New-Object System.Drawing.Point(14, 528)
     $lStatus.Size = New-Object System.Drawing.Size(692, 20)
     $mf.Controls.Add($lStatus)
 
@@ -5066,15 +6237,15 @@ function Show-Maintenance {
     $mLog.ReadOnly = $true
     $mLog.ScrollBars = 'Vertical'
     $mLog.WordWrap = $false
-    $mLog.Location = New-Object System.Drawing.Point(14, 416)
-    $mLog.Size = New-Object System.Drawing.Size(692, 96)
+    $mLog.Location = New-Object System.Drawing.Point(14, 550)
+    $mLog.Size = New-Object System.Drawing.Size(692, 92)
     $mLog.BackColor = [System.Drawing.Color]::White
     $mLog.Font = New-Object System.Drawing.Font('Consolas', 8)
     $mf.Controls.Add($mLog)
 
     $bClose = New-Object System.Windows.Forms.Button
     $bClose.Text = (T 'btn.close')
-    $bClose.Location = New-Object System.Drawing.Point(606, 520)
+    $bClose.Location = New-Object System.Drawing.Point(606, 650)
     $bClose.Size = New-Object System.Drawing.Size(100, 30)
     $mf.Controls.Add($bClose)
 
@@ -5269,6 +6440,100 @@ function Show-Maintenance {
             $lStatus.Text = (T 'mnt.cantStart')
             $bClean.Enabled = $true
             $bRepair.Enabled = $true
+        }
+    })
+
+
+    # ---- Windows Update repair
+    $bWuRepair.Add_Click({
+        try {
+            $ans = 'No'
+            try { $ans = ([System.Windows.Forms.MessageBox]::Show((T 'wu.confirm'), (T 'wu.title'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+            if ($ans -ne 'Yes') { return }
+
+            $script:MaintStop = $false
+            $mLog.Text = ''
+            $lStatus.Text = (T 'mnt.running')
+            $bWuRepair.Enabled = $false
+            $bWuUndo.Enabled = $false
+
+            $pick = Join-Path $env:TEMP ('drivertool-wu-' + [guid]::NewGuid().ToString('N') + '.json')
+            [System.IO.File]::WriteAllText($pick, (@{ action = 'repair' } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+            $out = Join-Path $env:TEMP ('drivertool-wu-' + [guid]::NewGuid().ToString('N') + '.json')
+            Log-Line 'maintenance: Windows Update repair started'
+            $ok = Start-WorkerProcess -Task 'WuRepair' -OutPath $out -PicksPath $pick -Elevated
+            if (-not $ok) { $lStatus.Text = (T 'mnt.refused'); $bWuRepair.Enabled = $true; $bWuUndo.Enabled = $true; return }
+            & $waitFor $out '' 600
+            $data = (& $readPayload $out)
+            if ($null -eq $data) {
+                $lStatus.Text = (T 'mnt.cantStart')
+            } else {
+                $mm = $S['Maintenance']
+                if ($null -eq $mm) { $mm = @{} }
+                $mm['wu'] = $data
+                $S['Maintenance'] = $mm
+                $lines = New-Object System.Collections.ArrayList
+                foreach ($sv in @($data.services)) {
+                    if ([string]$sv.phase -eq 'before') { $null = $lines.Add((T-Fmt 'wu.service' @([string]$sv.name, [string]$sv.state))) }
+                }
+                foreach ($fd in @($data.folders)) {
+                    if ([bool]$fd.ok) { $null = $lines.Add((T-Fmt 'wu.folder' @([string]$fd.path, [string]$fd.target))) }
+                    elseif ([string]$fd.error -eq 'missing') { $null = $lines.Add((T-Fmt 'wu.folderMissing' @([string]$fd.path))) }
+                    else { $null = $lines.Add([string]$fd.path + ': ' + [string]$fd.error) }
+                }
+                foreach ($sv in @($data.services)) {
+                    if ([string]$sv.phase -eq 'after') { $null = $lines.Add((T-Fmt 'wu.service' @([string]$sv.name, [string]$sv.state))) }
+                }
+                if ([bool]$data.ok) { $lStatus.Text = (T 'wu.done') } else { $lStatus.Text = (T 'wu.failed') }
+                $mLog.Text = ($lines -join "`r`n")
+                Log-Line ('maintenance: Windows Update repair finished, ok=' + [string]$data.ok)
+            }
+            foreach ($f in @($pick, $out)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { } }
+            $bWuRepair.Enabled = $true
+            $bWuUndo.Enabled = $true
+        } catch {
+            $lStatus.Text = (T 'mnt.cantStart')
+            $bWuRepair.Enabled = $true
+            $bWuUndo.Enabled = $true
+        }
+    })
+
+    $bWuUndo.Add_Click({
+        try {
+            $ans = 'No'
+            try { $ans = ([System.Windows.Forms.MessageBox]::Show((T 'wu.confirmUndo'), (T 'wu.title'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+            if ($ans -ne 'Yes') { return }
+
+            $mLog.Text = ''
+            $lStatus.Text = (T 'mnt.running')
+            $bWuRepair.Enabled = $false
+            $bWuUndo.Enabled = $false
+
+            $pick = Join-Path $env:TEMP ('drivertool-wu-' + [guid]::NewGuid().ToString('N') + '.json')
+            [System.IO.File]::WriteAllText($pick, (@{ action = 'undo' } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
+            $out = Join-Path $env:TEMP ('drivertool-wu-' + [guid]::NewGuid().ToString('N') + '.json')
+            Log-Line 'maintenance: Windows Update folders put back'
+            $ok = Start-WorkerProcess -Task 'WuRepair' -OutPath $out -PicksPath $pick -Elevated
+            if (-not $ok) { $lStatus.Text = (T 'mnt.refused'); $bWuRepair.Enabled = $true; $bWuUndo.Enabled = $true; return }
+            & $waitFor $out '' 300
+            $data = (& $readPayload $out)
+            $lines = New-Object System.Collections.ArrayList
+            $any = $false
+            if ($null -ne $data) {
+                foreach ($fd in @($data.folders)) {
+                    if ([bool]$fd.restored) { $any = $true; $null = $lines.Add([string]$fd.from + ' -> ' + [string]$fd.path) }
+                    elseif ([string]$fd.error) { $null = $lines.Add([string]$fd.path + ': ' + [string]$fd.error) }
+                }
+            }
+            if ($any) { $lStatus.Text = (T 'wu.undoDone') } else { $lStatus.Text = (T 'wu.undoNone') }
+            $mLog.Text = ($lines -join "`r`n")
+            foreach ($f in @($pick, $out)) { try { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } } catch { } }
+            $bWuRepair.Enabled = $true
+            $bWuUndo.Enabled = $true
+        } catch {
+            $lStatus.Text = (T 'mnt.cantStart')
+            $bWuRepair.Enabled = $true
+            $bWuUndo.Enabled = $true
         }
     })
 
