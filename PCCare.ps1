@@ -9121,9 +9121,20 @@ function Invoke-UpdateStaging {
         }
     }
 
-    # 4. it has to be this program
-    if (-not (Test-Path -LiteralPath (Join-Path $unpack 'PCCare.ps1'))) {
-        $out.error = 'the zip does not contain PCCare.ps1'
+    # 4. it has to be this program: the same script name as the one running,
+    #    or at least a script at the root when a release names it differently
+    $scriptName = ''
+    try { $scriptName = Split-Path -Leaf (Get-WorkerScript) } catch { $scriptName = '' }
+    $found = $false
+    if ($scriptName -and (Test-Path -LiteralPath (Join-Path $unpack $scriptName))) { $found = $true }
+    if (-not $found) {
+        try {
+            $any = @(Get-ChildItem -LiteralPath $unpack -Filter '*.ps1' -File -ErrorAction Stop)
+            if ($any.Count -gt 0) { $found = $true }
+        } catch { $found = $false }
+    }
+    if (-not $found) {
+        $out.error = 'the zip does not contain the program'
         try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
         return $out
     }
