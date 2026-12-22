@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.17
+  PC Care 1.18
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.17'
+$ScriptVersion = '1.18'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -141,7 +141,7 @@ $script:Str = @{
     'status.updateBadSum'     = @{ en = 'Update failed the checksum, file deleted.'; ar = 'التحديث ماطابقش الـchecksum، والملف اتمسح.' }
     'status.problemReading'   = @{ en = 'Problem while reading the result: {0}'; ar = 'مشكلة وأنا بقرا النتيجة: {0}' }
     'status.resultUnreadable' = @{ en = 'The result could not be read.'; ar = 'النتيجة مقدرتش تتقري.' }
-    'status.scriptMissing'    = @{ en = 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'; ar = 'DriverTool.ps1 مش موجود جنب البرنامج. سيبه في نفس الفولدر بتاع DriverTool.exe.' }
+    'status.scriptMissing'    = @{ en = 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'; ar = 'PCCare.ps1 مش موجود جنب البرنامج. سيبه في نفس الفولدر بتاع PCCare.exe.' }
 
     'dlg.confirmInstall.title'= @{ en = 'Confirm install'; ar = 'تأكيد التثبيت' }
     'dlg.confirmInstall.body' = @{ en = 'Install these {0} driver update(s)?' + "`r`n`r`n" + '{1}' + "`r`n" + 'First the tool copies the drivers that are on this PC now to a folder on the Desktop (Driver Backups). If that copy fails, nothing is installed.' + "`r`n`r`n" + 'Windows may ask to restart afterwards. Nothing else on the PC is touched.'; ar = 'أثبّت {0} تحديث درايفر دول؟' + "`r`n`r`n" + '{1}' + "`r`n" + 'الأداة هتنسخ درايفرات الكمبيوتر الحالية في فولدر Driver Backups على الديسكتوب الأول. لو النسخ فشل، مش هيثبّت حاجة.' + "`r`n`r`n" + 'ويندوز ممكن يطلب ريستارت بعدها. مفيش أي حاجة تانية على الكمبيوتر هتتلمس.' }
@@ -165,11 +165,11 @@ $script:Str = @{
 
     'dlg.update.title'        = @{ en = 'Update'; ar = 'التحديث' }
     'dlg.update.body'         = @{ en = 'Downloaded and checked against the release checksums.txt.' + "`r`n`r`n" + '{0}' + "`r`n`r`n" + 'Unzip it over the folder you run the tool from when you are ready. The tool does not replace itself.' + "`r`n`r`n" + 'Open the folder now?'; ar = 'اتنزّل واتأكد من checksums.txt بتاع الريلز.' + "`r`n`r`n" + '{0}' + "`r`n`r`n" + 'فك الضغط فوق الفولدر اللي بتشغل منه الأداة لما تكون جاهز. الأداة مش بتستبدل نفسها.' + "`r`n`r`n" + 'أفتح الفولدر دلوقتي؟' }
-    'dlg.update.noSums.title' = @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.noSums.title' = @{ en = 'PC Care'; ar = 'أداة الدرايفر' }
     'dlg.update.noSums.body'  = @{ en = 'That release does not publish both the zip and checksums.txt, so nothing was downloaded.'; ar = 'الريلز ده مش ناشر الزيب وchecksums.txt مع بعض، فمفيش حاجة اتنزّلت.' }
-    'dlg.update.badSums.title'= @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.badSums.title'= @{ en = 'PC Care'; ar = 'أداة الدرايفر' }
     'dlg.update.badSums.body' = @{ en = 'checksums.txt has no line for {0}, so the download was deleted and nothing is trusted.'; ar = 'checksums.txt مفيهوش سطر للملف {0}، فالملف اتمسح ومفيش حاجة اتعتمدت.' }
-    'dlg.update.mismatch.title'= @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
+    'dlg.update.mismatch.title'= @{ en = 'PC Care'; ar = 'أداة الدرايفر' }
     'dlg.update.mismatch.body'= @{ en = 'The downloaded file does not match the checksum in the release, so it was deleted. Nothing was run.'; ar = 'الملف اللي اتنزّل مش مطابق للـchecksum اللي في الريلز، فاتمسح. مفيش أي حاجة اتشغلت.' }
 
     'dlg.settings.title'      = @{ en = 'Settings'; ar = 'الإعدادات' }
@@ -193,11 +193,11 @@ $script:Str = @{
     'err.download'            = @{ en = 'The update could not be downloaded.'; ar = 'التحديث ماعرفش يتنزّل.' }
     'err.startup'             = @{ en = 'Startup failed.'; ar = 'البداية فشلت.' }
     'err.readDevices'         = @{ en = 'Could not read the devices on this PC.'; ar = 'مقدرتش أقرا أجهزة الكمبيوتر.' }
-    'err.fatal'               = @{ en = 'Driver Tool stopped.'; ar = 'أداة الدرايفر وقفت.' }
+    'err.fatal'               = @{ en = 'PC Care stopped.'; ar = 'أداة الدرايفر وقفت.' }
 
-    'already.title'           = @{ en = 'Driver Tool'; ar = 'أداة الدرايفر' }
-    'already.body'            = @{ en = 'Driver Tool is already open.' + "`r`n`r`n" + 'That window has been brought to the front.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'جبتلك النافذة اللي شغالة قدامك.' }
-    'already.bodyNoWindow'    = @{ en = 'Driver Tool is already open.' + "`r`n`r`n" + 'Look for it on the taskbar.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'بص عليها في التاسك بار.' }
+    'already.title'           = @{ en = 'PC Care'; ar = 'أداة الدرايفر' }
+    'already.body'            = @{ en = 'PC Care is already open.' + "`r`n`r`n" + 'That window has been brought to the front.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'جبتلك النافذة اللي شغالة قدامك.' }
+    'already.bodyNoWindow'    = @{ en = 'PC Care is already open.' + "`r`n`r`n" + 'Look for it on the taskbar.'; ar = 'الأداة مفتوحة بالفعل.' + "`r`n`r`n" + 'بص عليها في التاسك بار.' }
 }
 
 $script:Settings = $null
@@ -222,17 +222,25 @@ function Get-DataDir {
     try { $local = [string]$env:LOCALAPPDATA } catch { $local = '' }
     if (-not $local) { try { $local = [Environment]::GetFolderPath('LocalApplicationData') } catch { $local = '' } }
     if (-not $local) { return (Get-OutDir) }
-    $dir = Join-Path $local 'DriverTool'
+    $dir = Join-Path $local 'PCCare'
     try { if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null } } catch { }
     return $dir
 }
 
-function Get-SettingsPath { return (Join-Path (Get-DataDir) 'DriverTool.settings.json') }
+function Get-SettingsPath { return (Join-Path (Get-DataDir) 'PCCare.settings.json') }
 
 function Read-Settings {
     $h = @{}
     try {
         $p = Get-SettingsPath
+        # the file was called DriverTool.settings.json before the rename: read
+        # it once if the new one is not there, so a choice is not thrown away
+        if (-not (Test-Path -LiteralPath $p)) {
+            try {
+                $old = Join-Path (Split-Path -Parent $p) 'DriverTool.settings.json'
+                if (Test-Path -LiteralPath $old) { $p = $old }
+            } catch { }
+        }
         if (Test-Path -LiteralPath $p) {
             $raw = [System.IO.File]::ReadAllText($p)
             if ($raw -and $raw.Trim()) {
@@ -440,9 +448,9 @@ $script:Str['vd.chip.warn'] = @{ en = 'Worth a look'; ar = 'يستاهل نظر�
 $script:Str['vd.chip.bad'] = @{ en = 'Needs attention'; ar = 'محتاج تدخل' }
 $script:Str['vd.chip.none'] = @{ en = 'No data'; ar = 'مفيش بيانات' }
 $script:Str['vd.details'] = @{ en = 'Details'; ar = 'التفاصيل' }
-$script:Str['diag.cardsFailed'] = @{ en = 'The cards could not be drawn on this PC. The list below is the same data. The full detail is in DriverTool.log.'; ar = 'الكروت ماترسمتش على الجهاز ده. القايمة اللي تحت هي نفس البيانات. التفاصيل الكاملة في DriverTool.log.' }
+$script:Str['diag.cardsFailed'] = @{ en = 'The cards could not be drawn on this PC. The list below is the same data. The full detail is in PCCare.log.'; ar = 'الكروت ماترسمتش على الجهاز ده. القايمة اللي تحت هي نفس البيانات. التفاصيل الكاملة في PCCare.log.' }
 $script:Str['vd.hide'] = @{ en = 'Hide details'; ar = 'اقفل التفاصيل' }
-$script:Str['vd.readonly'] = @{ en = 'Read-only: nothing is changed, deleted or installed.'; ar = 'قراءة بس: مفيش أي حاجة بتتغير أو بتتمسح أو بتتثبت.' }
+$script:Str['vd.readonly'] = @{ en = 'Reading only. Nothing is changed unless you press something.'; ar = 'قراءة بس. مفيش أي حاجة بتتغير إلا لو إنت دوست بنفسك.' }
 $script:Str['vd.elevated'] = @{ en = 'Running with administrator rights.'; ar = 'شغال بصلاحيات مسؤول.' }
 $script:Str['vd.notElevated'] = @{ en = 'Some values need administrator rights. Use the button below.'; ar = 'فيه قيم محتاجة صلاحيات مسؤول. استخدم الزرار اللي تحت.' }
 $script:Str['cd.disks'] = @{ en = 'Disks'; ar = 'الأقراص' }
@@ -504,6 +512,45 @@ $script:Str['cd.writeErrUnc'] = @{ en = 'Write errors, uncorrected'; ar = 'أخ�
 $script:Str['cd.ataUnit'] = @{ en = 'The drive reports this as its own SMART attribute 9. The maker sets that unit, and on most drives it is hours.'; ar = 'القرص بيبلّغ عنها كـ SMART attribute 9 بتاعه. الوحدة بتحددها الشركة المصنّعة، وفي أغلب الأقراص هي ساعات.' }
 $script:Str['cd.nvmeUnit'] = @{ en = 'Read from the drive''s own health log: the number the drive keeps about itself.'; ar = 'متقراة من سجل الصحة اللي جوه القرص: الرقم اللي القرص بيحتفظ بيه عن نفسه.' }
 $script:Str['cd.noneTried'] = @{ en = 'no value'; ar = 'مفيش قيمة' }
+$script:Str['grp.drive'] = @{ en = 'From the drive itself'; ar = 'من القرص نفسه' }
+$script:Str['grp.windows'] = @{ en = 'From Windows'; ar = 'من ويندوز' }
+$script:Str['grp.battery'] = @{ en = 'From the battery report'; ar = 'من تقرير البطارية' }
+$script:Str['grp.modules'] = @{ en = 'The memory modules'; ar = 'شرائح الرام' }
+$script:Str['grp.log'] = @{ en = 'From the System log'; ar = 'من لوج النظام' }
+$script:Str['cd.free'] = @{ en = 'Free'; ar = 'الفاضي' }
+$script:Str['cd.freeLow'] = @{ en = 'Only {0} GB is free on this drive. A full system drive is the most common reason a PC feels slow.'; ar = 'فاضل {0} جيجا بس على القرص ده. القرص اللي بيمتلي هو أكتر سبب مخلي الكمبيوتر يبقى بطيء.' }
+$script:Str['cd.freeLowPct'] = @{ en = 'Only {0}% of this drive is free. A full system drive is the most common reason a PC feels slow.'; ar = '{0}% بس من القرص فاضي. القرص اللي بيمتلي هو أكتر سبب مخلي الكمبيوتر يبقى بطيء.' }
+$script:Str['cd.freeOk'] = @{ en = '{0} GB free of {1} GB.'; ar = '{0} جيجا فاضية من {1} جيجا.' }
+$script:Str['cd.pc'] = @{ en = 'This PC'; ar = 'الكمبيوتر ده' }
+$script:Str['cd.uptime'] = @{ en = 'Running for'; ar = 'شغال من' }
+$script:Str['cd.uptimeDays'] = @{ en = '{0} days'; ar = '{0} يوم' }
+$script:Str['cd.uptimeHours'] = @{ en = '{0} hours'; ar = '{0} ساعة' }
+$script:Str['cd.uptimeLine'] = @{ en = 'Windows has been running for {0} without a real restart.'; ar = 'ويندوز شغال من {0} من غير ريستارت حقيقي.' }
+$script:Str['cd.fastStartup'] = @{ en = 'Fast Startup is on, so shutting down and starting again does not count as a restart. Use Restart to clear the memory properly.'; ar = 'خاصية Fast Startup شغالة، فإنت لما تقفل الجهاز وتفتحه تاني ده مش ريستارت حقيقي. استخدم Restart علشان الرام تتفضى فعلاً.' }
+$script:Str['cd.defender'] = @{ en = 'Defender'; ar = 'الحماية' }
+$script:Str['cd.defenderOn'] = @{ en = 'On'; ar = 'شغالة' }
+$script:Str['cd.defenderOff'] = @{ en = 'Off'; ar = 'مقفولة' }
+$script:Str['cd.bitlocker'] = @{ en = 'Disk encryption'; ar = 'تشفير القرص' }
+$script:Str['cd.bitlockerOn'] = @{ en = 'On'; ar = 'شغال' }
+$script:Str['cd.bitlockerOff'] = @{ en = 'Off'; ar = 'مقفول' }
+$script:Str['cd.bitlockerUnknown'] = @{ en = 'Unknown'; ar = 'مش معروف' }
+$script:Str['cd.secLine'] = @{ en = 'Real-time protection is {0}. Disk encryption is {1}.'; ar = 'الحماية اللحظية {0}. تشفير القرص {1}.' }
+$script:Str['cd.secWarn'] = @{ en = 'Real-time protection is off. Windows Defender is the built-in protection and it is meant to be on.'; ar = 'الحماية اللحظية مقفولة. Windows Defender هي الحماية اللي جوه ويندوز والمفروض تكون شغالة.' }
+$script:Str['cd.secOk'] = @{ en = 'The basics are on: real-time protection is on and the disk is encrypted.'; ar = 'الأساسيات شغالة: الحماية اللحظية شغالة والقرص مشفّر.' }
+$script:Str['cd.secNoBL'] = @{ en = 'Real-time protection is on. Disk encryption is off, which matters if the laptop can be lost or stolen.'; ar = 'الحماية اللحظية شغالة. تشفير القرص مقفول، وده بيفرق لو اللابتوب ممكن يتفقد أو يتسرق.' }
+
+$script:Str['grp.unknown'] = @{ en = '{0} values this drive does not report: {1}'; ar = '{0} قيم القرص ده مابيبلّغش عنها: {1}' }
+$script:Str['grp.unknown1'] = @{ en = 'One value this drive does not report: {0}'; ar = 'قيمة واحدة القرص ده مابيبلّغش عنها: {0}' }
+$script:Str['cd.hoursUse'] = @{ en = '{0} hours, about {1} years of use'; ar = '{0} ساعة، يعني حوالي {1} سنة استخدام' }
+$script:Str['cd.hoursOne'] = @{ en = '{0} hours of use'; ar = '{0} ساعة استخدام' }
+$script:Str['cd.techCopy'] = @{ en = 'Copy the technical details'; ar = 'انسخ التفاصيل التقنية' }
+$script:Str['cd.techCopied'] = @{ en = 'The technical details are on the clipboard.'; ar = 'التفاصيل التقنية بقت على الكليبورد.' }
+
+$script:Str['status.updateApplying'] = @{ en = 'Version {0} is downloaded and matches its checksum. Updating now; the window opens again in a moment.'; ar = 'نسخة {0} اتنزّلت وطبقت الـchecksum بتاعها. بيحدّث نفسه دلوقتي، والنافذة هتفتح تاني بعد لحظة.' }
+$script:Str['status.updateNoWrite'] = @{ en = 'The folder the tool runs from cannot be written to, so the update was not applied. Nothing was changed.'; ar = 'الفولدر اللي الأداة شغالة منه مش قابل للكتابة، فالتحديث ماتطبقش. مفيش أي حاجة اتغيرت.' }
+$script:Str['status.updateFailed'] = @{ en = 'The update could not be applied. Nothing was changed.'; ar = 'التحديث ماتطبقش. مفيش أي حاجة اتغيرت.' }
+$script:Str['status.updateStaged'] = @{ en = 'Version {0} is ready. It is applied the next time the tool starts.'; ar = 'نسخة {0} جاهزة، وهتتطبق أول ما الأداة تفتح تاني.' }
+
 $script:Str['cd.unknownValue'] = @{ en = 'the drive did not report this one'; ar = 'القرص مابلّغش عن دي' }
 $script:Str['cd.dataRead'] = @{ en = 'Data read'; ar = 'البيانات المقروءة' }
 $script:Str['cd.dataWritten'] = @{ en = 'Data written'; ar = 'البيانات المكتوبة' }
@@ -668,7 +715,7 @@ $script:Str['frz.section'] = @{ en = '== {0} (last {1} days) =='; ar = '== {0} (
 $script:Str['frz.summaryLine'] = @{ en = '{0} record(s).'; ar = '{0} حادثة.' }
 
 # ---- backup note strings ----
-$script:Str['note.title'] = @{ en = 'Driver Tool {0} - backup of the drivers on this PC'; ar = 'أداة الدرايفر {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
+$script:Str['note.title'] = @{ en = 'PC Care {0} - backup of the drivers on this PC'; ar = 'أداة الدرايفر {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
 $script:Str['note.machine'] = @{ en = 'Machine        : {0}'; ar = 'الجهاز         : {0}' }
 $script:Str['note.taken'] = @{ en = 'Taken          : {0}'; ar = 'وقت النسخ      : {0}' }
 $script:Str['note.method'] = @{ en = 'Copied with    : {0}'; ar = 'اتنسخت بـ      : {0}' }
@@ -679,7 +726,7 @@ $script:Str['note.what1'] = @{ en = 'This folder holds the driver packages Windo
 $script:Str['note.head'] = @{ en = '--- How to put an old driver back ---'; ar = '--- إزاي ترجّع درايفر قديم ---' }
 $script:Str['note.s1'] = @{ en = '1. Device Manager -> right-click the device -> Properties -> Driver -> Roll back driver. This works while Windows still keeps the previous driver, which is usually right after an update.'; ar = '1. Device Manager -> رايت كليك على الجهاز -> Properties -> Driver -> Roll back driver. ده بيشتغل طول ما ويندوز لسه محتفظ بالدرايفر القديم، وده غالباً بعد التحديث على طول.' }
 $script:Str['note.s2'] = @{ en = '2. If that button is greyed out: Device Manager -> right-click the device -> Update driver -> Browse my computer -> pick this folder (tick Include subfolders) -> Next.'; ar = '2. لو الزرار مش متاح: Device Manager -> رايت كليك على الجهاز -> Update driver -> Browse my computer -> اختار الفولدر ده (علّم على Include subfolders) -> Next.' }
-$script:Str['note.s3'] = @{ en = '3. If the PC itself misbehaves: Start -> "Create a restore point" -> System Restore -> choose the point named "Driver Tool".'; ar = '3. لو الجهاز نفسه بايظ: Start -> "Create a restore point" -> System Restore -> اختار النقطة اللي اسمها "Driver Tool".' }
+$script:Str['note.s3'] = @{ en = '3. If the PC itself misbehaves: Start -> "Create a restore point" -> System Restore -> choose the point named "PC Care".'; ar = '3. لو الجهاز نفسه بايظ: Start -> "Create a restore point" -> System Restore -> اختار النقطة اللي اسمها "PC Care".' }
 $script:Str['note.s4'] = @{ en = '4. If the screen or the network stops working: hold Shift while you click Restart to get into Safe Mode, then do step 1 or 2 there.'; ar = '4. لو الشاشة أو الشبكة وقعت: دوس Restart وانت ماسك Shift عشان تدخل Safe Mode، وبعدها اعمل خطوة 1 أو 2 هناك.' }
 $script:Str['bk.notAttempted'] = @{ en = 'not attempted'; ar = 'ماتجربتش' }
 $script:Str['bk.sysProtOff'] = @{ en = 'System Protection is turned off on this PC, so no restore point was made.'; ar = 'حماية النظام مقفولة على الكمبيوتر ده، فمفيش نقطة استعادة اتعملت.' }
@@ -743,7 +790,7 @@ $script:Str['diag.errNote17'] = @{ en = 'A corrected hardware error was recorded
 $script:Str['diag.errNote18'] = @{ en = 'A corrected hardware error happened.'; ar = 'حصل خطأ عتاد واتصلّح.' }
 $script:Str['diag.errNote19'] = @{ en = 'An uncorrected hardware error happened.'; ar = 'حصل خطأ عتاد ماتصلحش.' }
 $script:Str['diag.errNote1001'] = @{ en = 'Windows recorded a crash (bugcheck).'; ar = 'ويندوز سجل كراش.' }
-$script:Str['diag.needAdmin'] = @{ en = 'Windows did not report the disk counters for this PC. Running Driver Tool as administrator usually lets Windows report them.'; ar = 'ويندوز مابلّغش عن عدادات الأقراص على الكمبيوتر ده. لو شغّلت الأداة كمسؤول (Run as administrator) ويندوز عادةً بيبلّغ عنها.' }
+$script:Str['diag.needAdmin'] = @{ en = 'Windows did not report the disk counters for this PC. Running PC Care as administrator usually lets Windows report them.'; ar = 'ويندوز مابلّغش عن عدادات الأقراص على الكمبيوتر ده. لو شغّلت الأداة كمسؤول (Run as administrator) ويندوز عادةً بيبلّغ عنها.' }
 $script:Str['diag.notAvailable'] = @{ en = 'The check could not run.'; ar = 'الفحص ماعرفش يشتغل.' }
 $script:Str['diag.failed'] = @{ en = 'The health check did not finish.'; ar = 'فحص الصحة ماكملش.' }
 $script:Str['rep.healthTitle'] = @{ en = 'Health check'; ar = 'فحص الصحة' }
@@ -816,7 +863,7 @@ $script:Str['pol.svcUnknown'] = @{ en = 'Could not read the service state.'; ar 
 $script:Str['pol.notSet'] = @{ en = '(not set)'; ar = '(مش متظبط)' }
 
 # ---- report strings ----
-$script:Str['rep.title'] = @{ en = 'Driver Tool report'; ar = 'تقرير أداة الدرايفر' }
+$script:Str['rep.title'] = @{ en = 'PC Care report'; ar = 'تقرير أداة الدرايفر' }
 $script:Str['mode.scan'] = @{ en = 'Scan'; ar = 'فحص' }
 $script:Str['mode.install'] = @{ en = 'Install'; ar = 'تثبيت' }
 $script:Str['mode.backup'] = @{ en = 'Backup'; ar = 'نسخة احتياطية' }
@@ -844,7 +891,7 @@ $script:Str['rep.backupBad'] = @{ en = 'backup failed - nothing was installed'; 
 $script:Str['rep.restoreTitle'] = @{ en = 'If a device stops working after a driver update'; ar = 'لو جهاز بطل يشتغل بعد تحديث درايفر' }
 $script:Str['rep.restore1'] = @{ en = 'Device Manager &rarr; right-click the device &rarr; Properties &rarr; Driver &rarr; <b>Roll back driver</b>. This works while Windows still keeps the previous driver, which is usually right after the update.'; ar = 'Device Manager &rarr; رايت كليك على الجهاز &rarr; Properties &rarr; Driver &rarr; <b>Roll back driver</b>. ده بيشتغل طول ما ويندوز لسه محتفظ بالدرايفر القديم، وده غالباً بعد التحديث على طول.' }
 $script:Str['rep.restore2'] = @{ en = 'If that button is greyed out: Device Manager &rarr; right-click the device &rarr; Update driver &rarr; Browse my computer &rarr; pick the backup folder above (tick Include subfolders) &rarr; Next.'; ar = 'لو الزرار ده مش متاح: Device Manager &rarr; رايت كليك على الجهاز &rarr; Update driver &rarr; Browse my computer &rarr; اختار فولدر النسخة الاحتياطية اللي فوق (علّم على Include subfolders) &rarr; Next.' }
-$script:Str['rep.restore3'] = @{ en = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; choose the point named "Driver Tool".'; ar = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; اختار النقطة اللي اسمها "Driver Tool".' }
+$script:Str['rep.restore3'] = @{ en = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; choose the point named "PC Care".'; ar = 'Start &rarr; "Create a restore point" &rarr; System Restore &rarr; اختار النقطة اللي اسمها "PC Care".' }
 $script:Str['rep.restore4'] = @{ en = 'If the screen or the network stops working: hold Shift while clicking Restart to get into Safe Mode, then do step 1 or 2 there.'; ar = 'لو الشاشة أو الشبكة بطلت تشتغل: دوس Restart وانت ماسك Shift عشان تدخل Safe Mode، وبعدها اعمل خطوة 1 أو 2 هناك.' }
 $script:Str['rep.sysTitle'] = @{ en = 'This computer'; ar = 'الكمبيوتر ده' }
 $script:Str['rep.windows'] = @{ en = 'Windows'; ar = 'ويندوز' }
@@ -923,7 +970,7 @@ $script:Str['rep.limit5'] = @{ en = 'It does not put an old driver back for you.
 $script:Str['rep.limit6'] = @{ en = 'It cannot offer a driver that no vendor has published to Windows Update for this device.'; ar = 'مش بتقدر تعرض درايفر مفيش شركة نشرته على Windows Update للجهاز ده.' }
 $script:Str['rep.limit7'] = @{ en = 'It needs an internet connection to search Windows Update.'; ar = 'محتاجة نت عشان تسأل Windows Update.' }
 $script:Str['rep.logTitle'] = @{ en = 'Run log'; ar = 'لوج الجولة' }
-$script:Str['rep.footer'] = @{ en = 'Driver Tool {0} &middot; report written {1}'; ar = 'أداة الدرايفر {0} &middot; التقرير اتكتب {1}' }
+$script:Str['rep.footer'] = @{ en = 'PC Care {0} &middot; report written {1}'; ar = 'أداة الدرايفر {0} &middot; التقرير اتكتب {1}' }
 
 $script:Str['bulk.none']       = @{ en = 'No device here can be helped with a safe automatic step.'; ar = 'مفيش جهاز هنا ينفع نساعده بخطوة أوتوماتيك آمنة.' }
 $script:Str['bulk.noneSkipped']= @{ en = '{0} problem device(s) are display, network, storage or input devices, so they are left for you to look at one by one.'; ar = '{0} جهاز فيهم مشكلة من نوع شاشة أو شبكة أو تخزين أو إدخال، فسايبينهملك تشوفهم واحد واحد.' }
@@ -1001,15 +1048,15 @@ function Get-LogPath {
 
     $toolDir = ''
     try { $toolDir = Split-Path -Parent (Get-WorkerScript) } catch { $toolDir = '' }
-    if ($toolDir) { $null = $candidates.Add((Join-Path $toolDir 'DriverTool.log')) }
+    if ($toolDir) { $null = $candidates.Add((Join-Path $toolDir 'PCCare.log')) }
 
     $local = ''
     try { $local = [string]$env:LOCALAPPDATA } catch { $local = '' }
-    if ($local) { $null = $candidates.Add((Join-Path (Join-Path $local 'DriverTool') 'DriverTool.log')) }
+    if ($local) { $null = $candidates.Add((Join-Path (Join-Path $local 'PCCare') 'PCCare.log')) }
 
     $temp = ''
     try { $temp = [string]$env:TEMP } catch { $temp = '' }
-    if ($temp) { $null = $candidates.Add((Join-Path $temp 'DriverTool.log')) }
+    if ($temp) { $null = $candidates.Add((Join-Path $temp 'PCCare.log')) }
 
     foreach ($c in $candidates) {
         try {
@@ -1141,7 +1188,7 @@ function Get-AppIconPath {
         try { $base = Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) } catch { $base = '' }
     }
     if (-not $base) { return '' }
-    $p = Join-Path $base 'DriverTool.ico'
+    $p = Join-Path $base 'PCCare.ico'
     if (Test-Path -LiteralPath $p) { return $p }
     return ''
 }
@@ -1315,7 +1362,7 @@ function Invoke-SelfElevation {
 function Get-WorkerScript {
     $self = Get-SelfPath
     if ($self) { return $self }
-    return (Join-Path (Get-Location).Path 'DriverTool.ps1')
+    return (Join-Path (Get-Location).Path 'PCCare.ps1')
 }
 
 function Get-WorkerLaunch {
@@ -2105,7 +2152,7 @@ function New-DriverBackup {
         if ($off) {
             $rec['restorePoint'] = (T 'bk.sysProtOff')
         } else {
-            $name = 'Driver Tool - before driver install ' + (Get-Date).ToString('yyyy-MM-dd HH:mm')
+            $name = 'PC Care - before driver install ' + (Get-Date).ToString('yyyy-MM-dd HH:mm')
             $before = -1
             try {
                 $pts = @(Get-ComputerRestorePoint -ErrorAction Stop)
@@ -3202,13 +3249,13 @@ function Invoke-WorkerUpdateCheck {
     }
 
     try {
-        $headers = @{ 'User-Agent' = 'DriverTool/' + $ScriptVersion }
-        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/omar3337x/driver-tool/releases/latest' -Headers $headers -TimeoutSec 20 -ErrorAction Stop
+        $headers = @{ 'User-Agent' = 'PCCare/' + $ScriptVersion }
+        $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/omar3337x/pc-care/releases/latest' -Headers $headers -TimeoutSec 20 -ErrorAction Stop
         $payload['latest'] = [string]$rel.tag_name
         $payload['pageUrl'] = [string]$rel.html_url
         foreach ($a in @($rel.assets)) {
             $nm = [string]$a.name
-            if ($nm -like 'driver-tool-*.zip') {
+            if ($nm -like '*.zip') {
                 $payload['zipName'] = $nm
                 $payload['zipUrl'] = [string]$a.browser_download_url
             }
@@ -3219,11 +3266,49 @@ function Invoke-WorkerUpdateCheck {
         } else {
             $payload['ok'] = $true
         }
+        # A newer release is downloaded and checked here, in this background
+        # process, so the window never waits on the network. Nothing is applied
+        # from here: the window only receives a path and a verdict.
+        $payload['newer'] = $false
+        $payload['verified'] = $false
+        $payload['verifyError'] = ''
+        $payload['stagedZip'] = ''
+        if ($payload['ok']) {
+            $newer = $false
+            try { $newer = ((Compare-DriverVersion ([string]$ScriptVersion) (([string]$payload['latest']) -replace '^[vV]', '')) -lt 0) } catch { $newer = $false }
+            $payload['newer'] = $newer
+            if ($newer) {
+                if (-not $payload['zipUrl'] -or -not $payload['sumsUrl']) {
+                    $payload['verifyError'] = 'the release does not publish both the zip and checksums.txt'
+                } else {
+                    $v = Invoke-UpdateStaging -ZipUrl ([string]$payload['zipUrl']) -SumsUrl ([string]$payload['sumsUrl']) -ZipName ([string]$payload['zipName'])
+                    $payload['verified'] = [bool]$v.ok
+                    $payload['verifyError'] = [string]$v.error
+                    $payload['stagedZip'] = [string]$v.zipPath
+                    Log-Line ('update: staged ' + [string]$v.zipPath + ', verified=' + [string]$v.ok + ' ' + [string]$v.error)
+                }
+            }
+        }
         Log-Line ('update check: latest release is ' + [string]$payload['latest'])
     } catch {
+        # A rate limit is not an error and not "up to date": it means GitHub
+        # would not answer this time. The hourly limit is per IP and shared
+        # mobile addresses use it up, so this is expected, not exceptional.
         $payload['ok'] = $false
-        $payload['error'] = (Get-OneLine $_.Exception.Message)
-        Log-Line ('update check failed: ' + [string]$payload['error'])
+        $msg = ''
+        try { $msg = (Get-OneLine $_.Exception.Message) } catch { $msg = 'error' }
+        $code = 0
+        try { $code = [int]$_.Exception.Response.StatusCode } catch { $code = 0 }
+        $rate = $false
+        if ($code -eq 403 -or $code -eq 429) { $rate = $true }
+        if ($msg -match '(?i)rate limit|too many requests|forbidden') { $rate = $true }
+        $payload['rateLimited'] = $rate
+        $payload['error'] = $msg
+        if ($rate) {
+            Log-Line 'update check: GitHub would not answer (rate limit), so nothing was checked; it is tried again on a later run'
+        } else {
+            Log-Line ('update check failed: ' + $msg)
+        }
     }
 
     $payload['log'] = @($script:LogLines)
@@ -3506,7 +3591,7 @@ public static class DriverToolSmart
             }
             if (dataLength <= 0 || dataLength > NVME_LOG_SIZE) { dataLength = NVME_LOG_SIZE; }
             if (dataOffset + dataLength > outBuf.Length) { dataLength = outBuf.Length - dataOffset; }
-            if (dataLength < 168)
+            if (dataLength < 192)
             {
                 log.Append("query" + id.ToString() + "=short" + dataLength.ToString() + ";");
                 continue;
@@ -3515,38 +3600,75 @@ public static class DriverToolSmart
             Array.Copy(outBuf, dataOffset, page, 0, dataLength);
             string body = ParseNvme(page);
             if (body.Length == 0) { log.Append("query" + id.ToString() + "=empty;"); continue; }
-            log.Append("query" + id.ToString() + "=ok;");
+            log.Append("query" + id.ToString() + "=ok;len" + dataLength.ToString() + ";");
+            // the bytes themselves, so the offsets can be checked against what
+            // the drive actually sent rather than against an assumption
+            log.Append("hex=" + OneLine(HexDump(page, 200)) + ";");
             return "property=" + id.ToString() + "\n" + body;
         }
         return null;
     }
 
-    // The NVMe health information log page, 512 bytes, per the NVMe base spec:
-    // byte 0 critical warning, 2-3 composite temperature in Kelvin, 4 available
-    // spare, 6 percentage used, 120-135 power-on hours, 136-151 unsafe
-    // shutdowns, 152-167 media and data integrity errors (all 128 bit, little endian).
+    // The NVMe health information log page, per the NVMe base spec. The
+    // offsets below are the spec's own byte offsets in the 512 byte page:
+    //   0 critical warning, 1-2 composite temperature in kelvin, 3 available
+    //   spare, 4 spare threshold, 5 percentage used, 32 data units read,
+    //   48 data units written, 112 power cycles, 128 power on hours,
+    //   144 unsafe shutdowns, 160 media and data integrity errors,
+    //   176 error information log entries.
+    // The 128 bit counters are little endian; the low 64 bits are plenty.
     public static string ParseNvme(byte[] d)
     {
-        if (d == null || d.Length < 168) { return ""; }
+        if (d == null || d.Length < 192) { return ""; }
         StringBuilder sb = new StringBuilder();
-        int tempK = (int)d[2] | ((int)d[3] << 8);
+
+        // every field is read only when the whole field arrived
+        int tempK = (int)d[1] | ((int)d[2] << 8);
         if (tempK > 200 && tempK < 400) { sb.Append("temp=" + (tempK - 273).ToString() + "\n"); }
-        sb.Append("spare=" + ((int)d[4]).ToString() + "\n");
-        sb.Append("used=" + ((int)d[6]).ToString() + "\n");
-        ulong poh = ReadU64(d, 120);
-        ulong unsafeShutdowns = ReadU64(d, 136);
-        ulong mediaErrors = ReadU64(d, 152);
-        ulong errorEntries = ReadU64(d, 168 < d.Length ? 168 : 152);
-        if (poh <= 2000000UL) { sb.Append("poh=" + poh.ToString() + "\n"); }
+        sb.Append("spare=" + ((int)d[3]).ToString() + "\n");
+        sb.Append("used=" + ((int)d[5]).ToString() + "\n");
+
+        ulong unitsRead = ReadU64(d, 32);
+        ulong unitsWritten = ReadU64(d, 48);
+        ulong powerCycles = ReadU64(d, 112);
+        ulong poh = ReadU64(d, 128);
+        ulong unsafeShutdowns = ReadU64(d, 144);
+        ulong mediaErrors = ReadU64(d, 160);
+        ulong errorEntries = ReadU64(d, 176);
+
+        // An all-zero health block is not a drive that has never run: it is a
+        // block that came back empty. Reporting zeros there would be a number
+        // someone believes, so nothing is reported at all.
+        if (poh == 0UL && unsafeShutdowns == 0UL && mediaErrors == 0UL && powerCycles == 0UL && errorEntries == 0UL)
+        {
+            sb.Append("emptyblock=1\n");
+            return sb.ToString();
+        }
+
+        sb.Append("poh=" + poh.ToString() + "\n");
         sb.Append("unsafe=" + unsafeShutdowns.ToString() + "\n");
         sb.Append("media=" + mediaErrors.ToString() + "\n");
-        if (d.Length >= 184) { sb.Append("errentries=" + errorEntries.ToString() + "\n"); }
-        // data units read and written: 128 bit counters of 1000 x 512 bytes each
-        ulong unitsRead = ReadU64(d, 24);
-        ulong unitsWritten = ReadU64(d, 40);
+        sb.Append("powercycles=" + powerCycles.ToString() + "\n");
+        sb.Append("errentries=" + errorEntries.ToString() + "\n");
         sb.Append("unitsRead=" + unitsRead.ToString() + "\n");
         sb.Append("unitsWritten=" + unitsWritten.ToString() + "\n");
         sb.Append("warning=" + ((int)d[0]).ToString() + "\n");
+        return sb.ToString();
+    }
+
+    // The first 200 bytes of whatever came back, so the offsets can be checked
+    // against real bytes instead of against an assumption.
+    public static string HexDump(byte[] d, int length)
+    {
+        if (d == null) { return ""; }
+        if (length > d.Length) { length = d.Length; }
+        if (length > 200) { length = 200; }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < length; i++)
+        {
+            if (i % 16 == 0) { if (i > 0) { sb.Append("\n"); } sb.Append(i.ToString("D3") + ": "); }
+            sb.Append(d[i].ToString("X2") + " ");
+        }
         return sb.ToString();
     }
 
@@ -3790,7 +3912,7 @@ function Invoke-DriveSmartRead {
 }
 
 function Get-DriveProbePath {
-    try { return (Join-Path (Get-DataDir) 'DriverTool.driveprobe.json') } catch { return '' }
+    try { return (Join-Path (Get-DataDir) 'PCCare.driveprobe.json') } catch { return '' }
 }
 
 function Save-DriveProbe {
@@ -3977,6 +4099,17 @@ function Get-HealthDisks {
             try { $smartPath = [string]$smart.path } catch { $smartPath = 'none' }
 
             if ($null -ne $sv -and $smartPath -eq 'NVMe') {
+                # a block that came back all zeros is an empty block, not a drive
+                # that never ran: nothing is taken from it
+                if ($sv.ContainsKey('emptyblock')) {
+                    $rec.paths += @{ name = 'cd.pathNvme'; status = 'blank'; detail = 'the drive returned an empty health block' }
+                    $rec.attempts += 'DeviceIoControl: NVMe health block came back all zeros, nothing taken from it'
+                    $smartPath = 'none'
+                    $rec.smartPath = 'none'
+                    $sv = $null
+                }
+            }
+            if ($null -ne $sv -and $smartPath -eq 'NVMe') {
                 if ([string]$counters['powerOn'].status -ne 'available' -and $sv.ContainsKey('poh')) {
                     $counters['powerOn'] = (New-HealthValue -Value ([string]$sv['poh']) -Source (T 'cd.srcNvme') -Note (T 'cd.nvmeUnit'))
                 }
@@ -4068,6 +4201,23 @@ function Get-HealthDisks {
                 $rec['probe'] = (Get-ProbeSummary $probe)
             }
         }
+
+        # how much room is left, which is the first thing a slow PC turns out
+        # to be short of
+        $rec['freeGb'] = ''
+        $rec['freePct'] = -1
+        try {
+            $vol = $null
+            try { $vol = Get-Volume -DriveLetter 'C' -ErrorAction Stop } catch { $vol = $null }
+            if ($null -eq $vol) {
+                try { $vol = @(Get-Volume -ErrorAction Stop | Where-Object { [string]$_.DriveType -eq 'Fixed' })[0] } catch { $vol = $null }
+            }
+            if ($null -ne $vol -and [int64]$vol.Size -gt 0) {
+                $freeGb = [math]::Round(([double]$vol.SizeRemaining / 1GB), 0)
+                $rec.freeGb = [string]$freeGb
+                try { $rec.freePct = [int][math]::Round(100.0 * [double]$vol.SizeRemaining / [double]$vol.Size, 0) } catch { $rec.freePct = -1 }
+            }
+        } catch { $rec.freeGb = '' }
 
         $w = -1
         $t = -1
@@ -4263,6 +4413,52 @@ function Get-HealthErrors {
     return $rec
 }
 
+function Get-HealthSystem {
+    # Three things a person cannot easily see for themselves: how long the
+    # kernel has really been up, whether real-time protection is on, and
+    # whether the disk is encrypted. Every value is read or reported unknown.
+    $rec = @{
+        available = $true
+        bootTime = $null
+        uptimeHours = -1
+        fastStartup = $null
+        defender = $null
+        bitlocker = $null
+        status = 'available'
+    }
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        $b = $null
+        try { $b = [datetime]$os.LastBootUpTime } catch { $b = $null }
+        if ($null -ne $b) {
+            $rec.bootTime = $b
+            try { $rec.uptimeHours = [math]::Round(((Get-Date) - $b).TotalHours, 0) } catch { $rec.uptimeHours = -1 }
+        }
+    } catch { }
+
+    try {
+        $v = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -ErrorAction Stop).HiberbootEnabled
+        $rec.fastStartup = ([int]$v -eq 1)
+    } catch { $rec.fastStartup = $null }
+
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        $rec.defender = [bool]$mp.RealTimeProtectionEnabled
+    } catch { $rec.defender = $null }
+
+    try {
+        $bl = $null
+        try { $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop } catch { $bl = $null }
+        if ($null -ne $bl) {
+            $st = [string]$bl.ProtectionStatus
+            if ($st -eq 'On') { $rec.bitlocker = $true }
+            elseif ($st -eq 'Off') { $rec.bitlocker = $false }
+        }
+    } catch { $rec.bitlocker = $null }
+
+    return $rec
+}
+
 function Get-HealthReport {
     $h = @{
         ok = $true
@@ -4273,7 +4469,9 @@ function Get-HealthReport {
         memory = $null
         errors = $null
         freezes = $null
+        system = $null
     }
+    try { $h.system = Get-HealthSystem } catch { $h.system = $null }
     try { $h.disks = Get-HealthDisks -Elevated ([bool]$h.elevated) } catch { $h.disks = (New-Object System.Collections.ArrayList) }
     try { $h.battery = Get-HealthBattery } catch { $h.battery = $null }
     try { $h.memory = Get-HealthMemory } catch { $h.memory = $null }
@@ -4781,13 +4979,24 @@ function Format-TableCell {
 # A value that Windows did not report is "none", never a problem.
 # =====================================================================
 function New-HealthCard {
-    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source)
+    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source, $Groups = $null, $Technical = $null)
     if ($null -eq $Metrics) { $Metrics = @() }
     if ($null -eq $Lines) { $Lines = @() }
     if ($null -eq $Details) { $Details = @() }
+    # A pane with groups is also flattened into plain lines, so a surface that
+    # only knows how to draw a list still reads in the right order.
+    if ($null -ne $Groups -and @($Groups).Count -gt 0 -and @($Details).Count -eq 0) {
+        $flat = New-Object System.Collections.ArrayList
+        foreach ($g in @($Groups)) {
+            $null = $flat.Add([string]$g.title)
+            foreach ($r in @($g.rows)) { $null = $flat.Add('    ' + [string]$r.label + ': ' + [string]$r.value) }
+        }
+        $Details = @($flat)
+    }
     return @{
         key = $Key; icon = $Icon; title = $Title; level = $Level; chip = $Chip
         metrics = $Metrics; lines = $Lines; details = $Details; source = $Source
+        groups = $Groups; technical = $Technical
     }
 }
 
@@ -4840,6 +5049,20 @@ function Get-HealthModel {
         $c = $null
         try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
         $null = $diskMetrics.Add((New-Metric -Value ([string]$d.sizeGb) -Unit (T 'cd.gb') -Label (T 'cd.capacity')))
+        $freeGb = ''
+        try { $freeGb = [string]$d.freeGb } catch { $freeGb = '' }
+        $freePct = -1
+        try { $freePct = [int]$d.freePct } catch { $freePct = -1 }
+        if ($freeGb) {
+            $null = $diskMetrics.Add((New-Metric -Value $freeGb -Unit (T 'cd.gb') -Label (T 'cd.free') -Pct $freePct))
+            if ($freePct -ge 0 -and $freePct -lt 10) {
+                $null = $diskLines.Add((T-Fmt 'cd.freeLowPct' @([string]$freePct)))
+                if ($diskLevel -eq 'ok') { $diskLevel = 'warn' }
+            } elseif ([double]$freeGb -lt 10) {
+                $null = $diskLines.Add((T-Fmt 'cd.freeLow' @($freeGb)))
+                if ($diskLevel -eq 'ok') { $diskLevel = 'warn' }
+            }
+        }
         $healthWord = Get-HealthWord ([string]$d.health)
         $null = $diskMetrics.Add((New-Metric -Value $healthWord -Unit '' -Label (T 'cd.health')))
         if ($null -ne $c -and $null -ne $c['powerOn'] -and [string]$c['powerOn'].status -eq 'available') {
@@ -4873,6 +5096,60 @@ function Get-HealthModel {
             $null = $diskDetails.Add((Format-BidiRun $line))
         }
 
+        # the pane, in groups: what the drive said, what Windows said, and the
+        # values neither of them reported, collected in one line at the end
+        $groups = New-Object System.Collections.ArrayList
+        $technical = New-Object System.Collections.ArrayList
+        $gDrive = New-Object System.Collections.ArrayList
+        $gWin = New-Object System.Collections.ArrayList
+        foreach ($pair in @(@('powerOn', 'cd.powerOn'), @('readErrors', 'cd.readErr'), @('readErrorsUnc', 'cd.readErrUnc'), @('writeErrors', 'cd.writeErr'), @('writeErrorsUnc', 'cd.writeErrUnc'))) {
+            $v = $null
+            if ($null -ne $c) { $v = $c[$pair[0]] }
+            if ($null -eq $v -or [string]$v.status -ne 'available') { continue }
+            $val = [string]$v.value
+            if ($pair[0] -eq 'powerOn') {
+                $hrs = 0.0
+                try { $hrs = [double]$val } catch { $hrs = 0 }
+                if ($hrs -ge 8766) {
+                    $yrs = 0.0
+                    try { $yrs = [math]::Round($hrs / 8766.0, 1) } catch { $yrs = 0 }
+                    $val = (T-Fmt 'cd.hoursUse' @($val, [string]$yrs))
+                } elseif ($hrs -gt 0) {
+                    $val = (T-Fmt 'cd.hoursOne' @($val))
+                }
+            }
+            $row = @{ label = (T $pair[1]); value = $val }
+            $src = ''
+            try { $src = [string]$v.source } catch { $src = '' }
+            if ($src -and $src -eq (T 'cd.srcCounters')) { $null = $gWin.Add($row) } else { $null = $gDrive.Add($row) }
+        }
+        foreach ($x in @($d.extras)) {
+            if ($null -eq $x) { continue }
+            $null = $gDrive.Add(@{ label = [string]$x.label; value = [string]$x.value })
+        }
+        if ($null -ne $c -and $null -ne $c['temp'] -and [string]$c['temp'].status -eq 'available') {
+            $null = $gWin.Add(@{ label = (T 'cd.temp'); value = ([string]$c['temp'].value + ' ' + (T 'cd.celsius')) })
+        }
+        if ($null -ne $c -and $null -ne $c['wear'] -and [string]$c['wear'].status -eq 'available') {
+            $null = $gWin.Add(@{ label = (T 'cd.wear'); value = [string]$c['wear'].value })
+        }
+        if ([string]$d.health) {
+            $null = $gWin.Add(@{ label = (T 'cd.health'); value = (Get-HealthWord ([string]$d.health)) })
+        }
+        $diskGroups = $groups
+        $diskTechnical = $technical
+        $diskDetails = New-Object System.Collections.ArrayList
+        if ($gDrive.Count -gt 0) { $null = $groups.Add(@{ title = (T 'grp.drive'); rows = @($gDrive) }) }
+        if ($gWin.Count -gt 0) { $null = $groups.Add(@{ title = (T 'grp.windows'); rows = @($gWin) }) }
+
+        # the diagnostic record goes to the log and to the copy action, never on
+        # the face of the pane
+        foreach ($a in @($d.attempts)) { if ([string]$a) { $null = $technical.Add([string]$a) } }
+        $probeText2 = ''
+        try { $probeText2 = [string]$d.probe } catch { $probeText2 = '' }
+        if ($probeText2) { $null = $technical.Add('without administrator rights: ' + $probeText2) }
+        if ($technical.Count -gt 0) { try { Log-Line ('disk ' + [string]$d.model + ': ' + (@($technical) -join ' | ')) } catch { } }
+
         if ($unknownCount -gt 0) {
             # The drive's own log answering for one number does not mean it
             # answered for the others: each missing one is said on its own line,
@@ -4887,55 +5164,14 @@ function Get-HealthModel {
             } elseif (-not $driveRead -and -not $powerOnKnown) {
                 $null = $diskLines.Add((T 'cd.noSmart'))
             }
-            foreach ($u in $unknownValues) {
-                $null = $diskDetails.Add((Format-BidiRun ($u + ': ' + (T 'cd.unknownValue'))))
-            }
-            # which reads were tried, and what each one gave, so the sentence
-            # above is checkable instead of a claim
-            $tried = New-Object System.Collections.ArrayList
-            foreach ($p in @($d.paths)) {
-                if ($null -eq $p) { continue }
-                $nm = ''
-                try { $nm = (T ([string]$p.name)) } catch { $nm = '' }
-                if (-not $nm) { continue }
-                $stText = (T 'cd.pathBlank')
-                if ([string]$p.status -eq 'ok') { $stText = (T 'cd.pathOk') }
-                if ([string]$p.status -eq 'error') { $stText = (T-Fmt 'cd.pathErr' @([string]$p.detail)) }
-                $null = $tried.Add($nm + ': ' + $stText)
-            }
-            if ($tried.Count -gt 0) {
-                $null = $diskDetails.Add((Format-BidiRun ((T 'cd.tried') -f (@($tried) -join '; '))))
-            }
+            # collected in one line at the end instead of repeated between the
+            # real numbers
+            $names = (@($unknownValues) -join ' · ')
+            if ($unknownValues.Count -eq 1) { $null = $diskLines.Add((T-Fmt 'grp.unknown1' @($names))) }
+            else { $null = $diskLines.Add((T-Fmt 'grp.unknown' @([string]$unknownValues.Count, $names))) }
         }
 
-        # what the drive itself reports beyond the shared numbers
-        foreach ($x in @($d.extras)) {
-            if ($null -eq $x) { continue }
-            $null = $diskDetails.Add((Format-BidiRun ((T 'cd.via') -f ([string]$x.label + ': ' + [string]$x.value), [string]$x.source)))
-        }
 
-        if ([string]$d.health) { $diskDetails.Add(((T 'cd.health') + ': ' + (Get-HealthWord ([string]$d.health))))
-        }
-        if ($null -ne $c -and $null -ne $c['temp'] -and [string]$c['temp'].status -eq 'available') {
-            $null = $diskDetails.Add(((T 'cd.temp') + ': ' + [string]$c['temp'].value + ' ' + (T 'cd.celsius')))
-        }
-        if ($null -ne $c -and $null -ne $c['wear'] -and [string]$c['wear'].status -eq 'available') {
-            $null = $diskDetails.Add(((T 'cd.wear') + ': ' + [string]$c['wear'].value))
-        }
-
-        # both attempts, so the difference between them is visible
-        $probeText = ''
-        try { $probeText = [string]$d.probe } catch { $probeText = '' }
-        $probeNone = $false
-        try { $probeNone = [bool]$d.probeNone } catch { $probeNone = $false }
-        if ($probeText) {
-            $null = $diskDetails.Add((Format-BidiRun ((T 'cd.probeSame') -f $probeText)))
-        } elseif ($probeNone) {
-            $null = $diskDetails.Add((T 'cd.probeNone'))
-        }
-        foreach ($a in @($d.attempts)) {
-            if ([string]$a) { $null = $diskDetails.Add((Format-BidiWhole ([string]$a))) }
-        }
         foreach ($d2 in $disks) {
             if ($d2 -eq $d) { continue }
             $null = $diskLines.Add([string]$d2.model + '  ' + [string]$d2.sizeGb + ' ' + (T 'cd.gb') + '  ' + (Get-HealthWord ([string]$d2.health)))
@@ -4980,8 +5216,16 @@ function Get-HealthModel {
             try { $chargeNum = [double](([string]$bv['charge'].value) -replace '[^0-9\.]', '') } catch { $chargeNum = 0 }
             $null = $battMetrics.Add((New-Metric -Value ([string]$chargeNum) -Unit (T 'cd.pct') -Label (T 'cd.charge') -Pct $chargeNum))
         }
-        $null = $battDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcBattery'))
-        $null = $battDetails.Add('powercfg /batteryreport /XML')
+        $battDetails = New-Object System.Collections.ArrayList
+        $battGroups = New-Object System.Collections.ArrayList
+        $bRows = New-Object System.Collections.ArrayList
+        if ($designNum -gt 0) { $null = $bRows.Add(@{ label = (T 'cd.design'); value = ([string]$designNum + ' ' + (T 'cd.mwh')) }) }
+        if ($fullNum -gt 0) { $null = $bRows.Add(@{ label = (T 'cd.full'); value = ([string]$fullNum + ' ' + (T 'cd.mwh')) }) }
+        if ($hp -ge 0) { $null = $bRows.Add(@{ label = (T 'cd.battHealth'); value = ([string]$hp + (T 'cd.pct')) }) }
+        if ($null -ne $bv -and [string]$bv['cycles'].status -eq 'available') { $null = $bRows.Add(@{ label = (T 'cd.cycles'); value = [string]$bv['cycles'].value }) }
+        if ($null -ne $bv -and [string]$bv['charge'].status -eq 'available') { $null = $bRows.Add(@{ label = (T 'cd.charge'); value = [string]$bv['charge'].value }) }
+        if ($bRows.Count -gt 0) { $null = $battGroups.Add(@{ title = (T 'grp.battery'); rows = @($bRows) }) }
+        $battTechnical = @('powercfg /batteryreport /XML')
     } else {
         $null = $battLines.Add((T 'cd.noBattery'))
     }
@@ -5000,13 +5244,20 @@ function Get-HealthModel {
         $spd = ''
         try { $spd = [string]$mm.modules[0].speed } catch { $spd = '' }
         if ($spd) { $null = $memMetrics.Add((New-Metric -Value $spd -Unit 'MHz' -Label (T 'cd.speed'))) }
+        $memGroups = New-Object System.Collections.ArrayList
+        $mRows = New-Object System.Collections.ArrayList
         foreach ($mod in $mm.modules) {
-            # a technical line: GB and MHz stay latin and the whole line reads left to right
-            $modLine = [string]$mod.slot + ': ' + [string]$mod.sizeGb + ' GB, ' + [string]$mod.speed + ' MHz, ' + [string]$mod.maker + ' ' + [string]$mod.part
-            $null = $memDetails.Add((Format-BidiWhole $modLine.Trim()))
+            # the slot is the label, the module itself is the value: latin runs
+            # stay together and the part number is not on the face of the card
+            $val = [string]$mod.sizeGb + ' GB, ' + [string]$mod.speed + ' MHz'
+            if ([string]$mod.maker) { $val = $val + ', ' + [string]$mod.maker }
+            $null = $mRows.Add(@{ label = [string]$mod.slot; value = $val })
         }
+        if ($mRows.Count -gt 0) { $null = $memGroups.Add(@{ title = (T 'grp.modules'); rows = @($mRows) }) }
+        $memTechnical = @()
+        foreach ($mod in $mm.modules) { $memTechnical += ([string]$mod.slot + ' ' + [string]$mod.maker + ' ' + [string]$mod.part) }
         $null = $memLines.Add((T 'cd.memNote'))
-        $null = $memDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcMemory'))
+        $memDetails = New-Object System.Collections.ArrayList
     }
 
     # ---------------- freezes
@@ -5171,10 +5422,65 @@ function Get-HealthModel {
         if ($null -eq $M) { $null = $mntLines.Add((T 'cd.maintNever')) }
     }
 
+    # ---------------- this PC: uptime and the two security basics
+    $pcLevel = 'none'
+    $pcMetrics = New-Object System.Collections.ArrayList
+    $pcLines = New-Object System.Collections.ArrayList
+    $pcDetails = New-Object System.Collections.ArrayList
+    $pc = $null
+    try { $pc = $H.system } catch { $pc = $null }
+    if ($null -ne $pc) {
+        $pcLevel = 'ok'
+        $upHours = -1
+        try { $upHours = [int]$pc.uptimeHours } catch { $upHours = -1 }
+        if ($upHours -ge 0) {
+            if ($upHours -ge 48) {
+                $days = [int][math]::Round($upHours / 24.0, 0)
+                $null = $pcMetrics.Add((New-Metric -Value ([string]$days) -Unit (T 'cd.days') -Label (T 'cd.uptime')))
+                $null = $pcLines.Add((T-Fmt 'cd.uptimeLine' @((T-Fmt 'cd.uptimeDays' @([string]$days)))))
+            } else {
+                $null = $pcMetrics.Add((New-Metric -Value ([string]$upHours) -Unit (T 'cd.hours') -Label (T 'cd.uptime')))
+                $null = $pcLines.Add((T-Fmt 'cd.uptimeLine' @((T-Fmt 'cd.uptimeHours' @([string]$upHours)))))
+            }
+        }
+        $fast = $null
+        try { $fast = $pc.fastStartup } catch { $fast = $null }
+        if ($fast -eq $true) { $null = $pcLines.Add((T 'cd.fastStartup')) }
+
+        $def = $null
+        try { $def = $pc.defender } catch { $def = $null }
+        $bl = $null
+        try { $bl = $pc.bitlocker } catch { $bl = $null }
+        $defWord = (T 'st.unavailable')
+        if ($def -eq $true) { $defWord = (T 'cd.defenderOn') }
+        if ($def -eq $false) { $defWord = (T 'cd.defenderOff') }
+        $blWord = (T 'cd.bitlockerUnknown')
+        if ($bl -eq $true) { $blWord = (T 'cd.bitlockerOn') }
+        if ($bl -eq $false) { $blWord = (T 'cd.bitlockerOff') }
+        if ($null -ne $def -or $null -ne $bl) {
+            $null = $pcMetrics.Add((New-Metric -Value $defWord -Unit '' -Label (T 'cd.defender')))
+            if ($null -ne $bl) { $null = $pcMetrics.Add((New-Metric -Value $blWord -Unit '' -Label (T 'cd.bitlocker'))) }
+        }
+        if ($def -eq $false) {
+            $null = $pcLines.Add((T 'cd.secWarn'))
+            $pcLevel = 'warn'
+        } elseif ($bl -eq $false) {
+            $null = $pcLines.Add((T 'cd.secNoBL'))
+        } elseif ($def -eq $true) {
+            $null = $pcLines.Add((T 'cd.secOk'))
+        }
+        if ($null -ne $pc.bootTime) {
+            $when = ''
+            try { $when = ([datetime]$pc.bootTime).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+            if ($when) { $null = $pcDetails.Add((T 'cd.uptime') + ': ' + $when) }
+        }
+    }
+
     # ---------------- the cards, in order
-    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl'))
-    $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg'))
-    $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory'))
+    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl' -Groups $diskGroups -Technical $diskTechnical))
+    $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg' -Groups $battGroups -Technical $battTechnical))
+    $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory' -Groups $memGroups -Technical $memTechnical))
+    $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem'))
     $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
     $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log'))
     $null = $cards.Add((New-HealthCard -Key 'maint' -Icon 'gear' -Title (T 'cd.maint') -Level $mntLevel -Chip (Get-HealthChip $mntLevel) -Metrics $mntMetrics -Lines $mntLines -Details $mntDetails -Source ''))
@@ -5291,14 +5597,30 @@ function Add-HealthCardsHtml {
         }
 
         $details = @($card.details)
-        if ($details.Count -gt 0) {
-            $null = $Lines.Add('<details><summary>' + (Html-Text (T 'vd.details')) + '</summary><div class="d">')
-            foreach ($dd in $details) {
-                $line = [string]$dd
-                if (-not $line) { continue }
-                $cls = 'dline'
-                if ([regex]::IsMatch($line, '[\u0600-\u06FF]')) { $cls = 'dline rtl' }
-                $null = $Lines.Add('<div class="' + $cls + '">' + (Html-Text $line) + '</div>')
+        $groups = $null
+        try { $groups = $card.groups } catch { $groups = $null }
+        $hasGroups = ($null -ne $groups -and @($groups).Count -gt 0)
+        if ($hasGroups -or $details.Count -gt 0) {
+            $null = $Lines.Add('<details open><summary>' + (Html-Text (T 'vd.details')) + '</summary><div class="d">')
+            if ($hasGroups) {
+                # one heading per source, one row per fact, the value on the right
+                foreach ($g in @($groups)) {
+                    $title = [string]$g.title
+                    if (-not $title) { continue }
+                    $null = $Lines.Add('<div class="dgroup">' + (Html-Text $title) + '</div>')
+                    foreach ($r in @($g.rows)) {
+                        if ($null -eq $r) { continue }
+                        $null = $Lines.Add('<div class="drow"><span class="dl">' + (Html-Text ([string]$r.label)) + '</span><span class="dv">' + (Html-Text ([string]$r.value)) + '</span></div>')
+                    }
+                }
+            } else {
+                foreach ($dd in $details) {
+                    $line = [string]$dd
+                    if (-not $line) { continue }
+                    $cls = 'dline'
+                    if ([regex]::IsMatch($line, '[\u0600-\u06FF]')) { $cls = 'dline rtl' }
+                    $null = $Lines.Add('<div class="' + $cls + '">' + (Html-Text $line) + '</div>')
+                }
             }
             $null = $Lines.Add('</div></details>')
         }
@@ -5426,7 +5748,7 @@ function Write-Reports {
            '.meter.warn .f{background:#b7791f}.meter.bad .f{background:#b3261e}' +
            '.line{font-size:12.5px;color:#475467;margin-top:6px}' +
            'details{margin-top:8px}summary{cursor:pointer;font-size:12.5px;color:#1a56db;outline:none}' +
-           'details .d{font-size:12px;color:#475467;margin-top:6px}' +'.dline{font-family:Consolas,monospace;direction:ltr;text-align:left;line-height:1.7}' +'.dline.rtl{font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:12.5px;direction:rtl;text-align:right;line-height:1.9}' +
+           'details .d{font-size:12px;color:#475467;margin-top:6px}' +'.dline{font-family:Consolas,monospace;direction:ltr;text-align:left;line-height:1.7}' +'.dline.rtl{font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:12.5px;direction:rtl;text-align:right;line-height:1.9}' +'.dgroup{font-size:11.5px;font-weight:700;color:#344054;margin:10px 0 4px;letter-spacing:.2px}' +'.drow{display:flex;gap:12px;padding:3px 0;border-bottom:1px solid #F2F4F7;direction:inherit}' +'.dl{flex:0 0 46%;color:#667085}' +'.dv{flex:1;color:#101828;font-weight:600}' +'.dunk{font-size:11.5px;color:#667085;margin-top:8px;font-style:italic}' +
            '.small{color:#666;font-size:12px}pre{background:#f6f8fa;border:1px solid #e3e6ea;padding:10px;font-size:12px;overflow:auto}'
 
     $null = $html.Add('<!DOCTYPE html>')
@@ -5801,7 +6123,7 @@ function Write-Reports {
 
     # plain text log
     $txt = New-Object System.Collections.ArrayList
-    $null = $txt.Add('Driver Tool ' + $ScriptVersion + ' - run log')
+    $null = $txt.Add('PC Care ' + $ScriptVersion + ' - run log')
     $null = $txt.Add('Started : ' + $StartedAt.ToString('yyyy-MM-dd HH:mm:ss'))
     $null = $txt.Add('Machine : ' + $sys.Machine + '  (' + $sys.Maker + ' ' + $sys.ModelExact + ')')
     if ($sys.Serial) { $null = $txt.Add('Serial  : ' + [string]$sys.Serial) }
@@ -5860,21 +6182,21 @@ function Invoke-BuildExe {
     $script:BuildExitCode = 1
     $here = ''
     if ($PSCommandPath) { $here = Split-Path -Parent $PSCommandPath } else { $here = (Get-Location).Path }
-    $src = Join-Path $here 'DriverTool.ps1'
-    $out = Join-Path $here 'DriverTool.exe'
+    $src = Join-Path $here 'PCCare.ps1'
+    $out = Join-Path $here 'PCCare.exe'
 
     Write-Host ''
-    Write-Host 'Driver Tool - build DriverTool.exe' -ForegroundColor Cyan
+    Write-Host 'PC Care - build PCCare.exe' -ForegroundColor Cyan
     Write-Host ('-' * 70) -ForegroundColor DarkGray
-    Write-Host 'Builds DriverTool.exe next to these files. You only need to do this once.'
+    Write-Host 'Builds PCCare.exe next to these files. You only need to do this once.'
     Write-Host 'It downloads the ps2exe module from the official Microsoft PowerShell Gallery'
     Write-Host '(powershellgallery.com) and installs it for the current user only.'
     Write-Host 'No administrator rights are needed and nothing else on the PC is changed.'
     Write-Host ''
 
     if (-not (Test-Path -LiteralPath $src)) {
-        Write-Host ('DriverTool.ps1 was not found here: ' + $src) -ForegroundColor Red
-        Log-Line ('build: DriverTool.ps1 not found next to the build file: ' + $src)
+        Write-Host ('PCCare.ps1 was not found here: ' + $src) -ForegroundColor Red
+        Log-Line ('build: PCCare.ps1 not found next to the build file: ' + $src)
         return
     }
 
@@ -5968,14 +6290,14 @@ function Invoke-BuildExe {
     $ver4 = Get-FourPartVersion $ScriptVersion
 
     $icoFile = ''
-    $icoTry = Join-Path $here 'DriverTool.ico'
+    $icoTry = Join-Path $here 'PCCare.ico'
     if (Test-Path -LiteralPath $icoTry) { $icoFile = $icoTry }
 
     Write-Host ('      version ' + $ver4)
 
     $built = $false
     try {
-        $full = @{ inputFile = $src; outputFile = $out; noConsole = $true; sta = $true; title = 'Driver Tool'; description = 'Devices, drivers and fixes for this Windows PC'; product = 'Driver Tool'; version = $ver4 }
+        $full = @{ inputFile = $src; outputFile = $out; noConsole = $true; sta = $true; title = 'PC Care'; description = 'Devices, drivers and fixes for this Windows PC'; product = 'PC Care'; version = $ver4 }
         if ($icoFile) { $full['iconFile'] = $icoFile }
         Invoke-PS2EXE @full
         $built = $true
@@ -5983,7 +6305,7 @@ function Invoke-BuildExe {
         Write-Host ('      first attempt failed: ' + $_.Exception.Message)
         Write-Host '      retrying with the minimum options...'
         try {
-            $minimal = @{ inputFile = $src; outputFile = $out; noConsole = $true; sta = $true; version = $ver4 }
+            $minimal = @{ inputFile = $src; outputFile = $out; noConsole = $true; sta = $true; version = $ver4; title = 'PC Care'; product = 'PC Care' }
             if ($icoFile) { $minimal['iconFile'] = $icoFile }
             Invoke-PS2EXE @minimal
             $built = $true
@@ -6011,8 +6333,8 @@ function Invoke-BuildExe {
     Log-Line ('build: ok, exe written to ' + $out)
     Write-Host ('Size: ' + $sizeKb + ' KB')
     Write-Host ''
-    Write-Host 'From now on double-click DriverTool.exe.'
-    Write-Host 'Keep DriverTool.ps1 in the same folder: the exe uses it for the background'
+    Write-Host 'From now on double-click PCCare.exe.'
+    Write-Host 'Keep PCCare.ps1 in the same folder: the exe uses it for the background'
     Write-Host 'scan and for the install step.'
     Write-Host 'The ps2exe module stays installed for this user. To remove it:'
     Write-Host '  Uninstall-Module ps2exe'
@@ -6066,7 +6388,7 @@ if ($Mode -eq 'Launch') {
     Initialize-Log -Role 'launch'
     Log-Line 'launch: starting the window'
     $crashLog = ''
-    try { $crashLog = Join-Path ([Environment]::GetFolderPath('Desktop')) 'driver-tool-error.txt' } catch { $crashLog = '' }
+    try { $crashLog = Join-Path ([Environment]::GetFolderPath('Desktop')) 'pc-care-error.txt' } catch { $crashLog = '' }
     if ($crashLog) {
         try { if (Test-Path -LiteralPath $crashLog) { Remove-Item -LiteralPath $crashLog -Force -ErrorAction SilentlyContinue } } catch { }
     }
@@ -6113,16 +6435,16 @@ if ($Mode -eq 'Launch') {
             if ($detail) {
                 $lines = @($detail -split "`r`n")
                 if ($lines.Count -gt 6) {
-                    $detail = ($lines[0..5] -join "`r`n") + "`r`n" + '(full text in driver-tool-error.txt on the Desktop)'
+                    $detail = ($lines[0..5] -join "`r`n") + "`r`n" + '(full text in pc-care-error.txt on the Desktop)'
                 }
             } else {
-                $detail = 'Driver Tool could not open its window.'
+                $detail = 'PC Care could not open its window.'
                 if ($startError) { $detail = $detail + "`r`n`r`n" + $startError }
                 $detail = $detail + "`r`n`r`nTo see the exact message, run this in a PowerShell window:" + "`r`n" + 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Mode Gui'
             }
             try {
                 Add-Type -AssemblyName System.Windows.Forms
-                [System.Windows.Forms.MessageBox]::Show($detail, 'Driver Tool', 'OK', 'Error') | Out-Null
+                [System.Windows.Forms.MessageBox]::Show($detail, 'PC Care', 'OK', 'Error') | Out-Null
             } catch { }
         }
     }
@@ -6131,7 +6453,7 @@ if ($Mode -eq 'Launch') {
 }
 
 # =====================================================================
-# Build mode: compile DriverTool.exe once, on this PC
+# Build mode: compile PCCare.exe once, on this PC
 # =====================================================================
 if ($Mode -eq 'Build') {
     Initialize-Log -Role 'build'
@@ -6149,12 +6471,12 @@ trap {
     Log-Line ('FATAL: ' + $msg + ' | ' + [string]$_.ScriptStackTrace)
     $shown = 'no'
     try {
-        [System.Windows.Forms.MessageBox]::Show(('Driver Tool stopped.' + "`r`n`r`n" + $msg), 'Driver Tool', 'OK', 'Error') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show(('PC Care stopped.' + "`r`n`r`n" + $msg), 'PC Care', 'OK', 'Error') | Out-Null
         $shown = 'yes'
     } catch { }
     try {
-        $logPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'driver-tool-error.txt'
-        [System.IO.File]::WriteAllText($logPath, ('Driver Tool stopped.' + "`r`n" + $msg + "`r`n`r`nshown-to-user: " + $shown + "`r`n" + [string]$_.ScriptStackTrace))
+        $logPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'pc-care-error.txt'
+        [System.IO.File]::WriteAllText($logPath, ('PC Care stopped.' + "`r`n" + $msg + "`r`n`r`nshown-to-user: " + $shown + "`r`n" + [string]$_.ScriptStackTrace))
     } catch { }
     exit 1
 }
@@ -6203,7 +6525,7 @@ if ($Mode -eq 'Gui') {
         try {
             $sig = '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);'
             try { Add-Type -Namespace DriverTool -Name Window -MemberDefinition $sig -ErrorAction Stop } catch { }
-            $others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'Driver Tool' })
+            $others = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'PC Care' })
             foreach ($p in $others) {
                 try { [DriverTool.Window]::ShowWindow($p.MainWindowHandle, 9) | Out-Null } catch { }
                 try { [DriverTool.Window]::SetForegroundWindow($p.MainWindowHandle) | Out-Null } catch { }
@@ -6213,12 +6535,12 @@ if ($Mode -eq 'Gui') {
             }
         } catch { $brought = $false }
 
-        $msg = 'Driver Tool is already open.'
+        $msg = 'PC Care is already open.'
         if ($brought) { $msg = $msg + "`r`n`r`n" + 'That window has been brought to the front.' }
         else { $msg = $msg + "`r`n`r`n" + 'Look for it on the taskbar.' }
         try {
             Add-Type -AssemblyName System.Windows.Forms
-            [System.Windows.Forms.MessageBox]::Show($msg, 'Driver Tool', 'OK', 'Information') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show($msg, 'PC Care', 'OK', 'Information') | Out-Null
         } catch { }
         exit 0
     }
@@ -6261,6 +6583,7 @@ $S['Maintenance'] = $null
 Initialize-Language
 
 Initialize-Log -Role 'gui' -Rotate
+try { Remove-StaleUpdateFiles } catch { }
 Log-Line ('run start: version ' + $ScriptVersion + '; windows ' + [Environment]::OSVersion.Version.ToString() + '; powershell ' + $PSVersionTable.PSVersion.ToString() + '; admin ' + [string](Test-Admin) + '; pid ' + [string]$PID)
 Log-Line ('log file: ' + [string]$script:LogPath)
 
@@ -6270,8 +6593,8 @@ try {
 } catch {
     Log-Line ('ERROR loading the Windows interface: ' + $_.Exception.Message)
     try {
-        $errPath = Join-Path $S['OutDir'] 'driver-tool-error.txt'
-        [System.IO.File]::WriteAllText($errPath, 'Driver Tool could not load the Windows interface.' + "`r`n" + [string]$_.Exception.Message)
+        $errPath = Join-Path $S['OutDir'] 'pc-care-error.txt'
+        [System.IO.File]::WriteAllText($errPath, 'PC Care could not load the Windows interface.' + "`r`n" + [string]$_.Exception.Message)
     } catch { }
     exit 1
 }
@@ -6280,7 +6603,7 @@ try {
 try { [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false) } catch { }
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = 'Driver Tool'
+$form.Text = 'PC Care'
 $form.ClientSize = New-Object System.Drawing.Size(966, 726)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
@@ -6325,7 +6648,7 @@ if ($iconPath) {
 $header.Controls.Add($picLogo)
 
 $lblTitle = New-Object System.Windows.Forms.Label
-$lblTitle.Text = 'Driver Tool'
+$lblTitle.Text = 'PC Care'
 $lblTitle.ForeColor = [System.Drawing.Color]::White
 $lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
 $lblTitle.Location = New-Object System.Drawing.Point(68, 14)
@@ -6688,7 +7011,7 @@ function New-CardBitmap {
 
 function Show-Health {
     if ($S['Busy']) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
     }
     $ar = Test-ArabicMode
@@ -6772,6 +7095,13 @@ $null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.W
     $hReport.Text = (T 'btn.report')
     $hReport.Size = New-Object System.Drawing.Size(130, 32)
     $hFooter.Controls.Add($hReport)
+
+    # the diagnostic record, for when we need it from him. It is not on the
+    # face of any card: it goes to the clipboard, and to the log.
+    $hCopy = New-Object System.Windows.Forms.Button
+    $hCopy.Text = (T 'cd.techCopy')
+    $hCopy.Size = New-Object System.Drawing.Size(200, 32)
+    $hFooter.Controls.Add($hCopy)
 
     $hClose = New-Object System.Windows.Forms.Button
     $hClose.Text = (T 'btn.close')
@@ -7152,7 +7482,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
         $model = $null
         try { $model = Get-HealthModel -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { $model = $null }
         & $hRender $model
-        if ($null -eq $model) { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'Driver Tool', 'OK', 'Warning') }
+        if ($null -eq $model) { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'PC Care', 'OK', 'Warning') }
     }
 
     $hRunCheck = {
@@ -7162,7 +7492,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath ''
             if (-not $ok) {
-                $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'Driver Tool', 'OK', 'Warning')
+                $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'PC Care', 'OK', 'Warning')
                 return
             }
             $proc = $S['WorkerProc']
@@ -7177,7 +7507,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             Log-Line 'health check: finished'
         } catch {
             Log-Line ('health check failed: ' + $_.Exception.Message)
-            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'Driver Tool', 'OK', 'Warning') } catch { }
+            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'PC Care', 'OK', 'Warning') } catch { }
         }
     }
 
@@ -7188,7 +7518,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath '' -Elevated
             if (-not $ok) {
-                $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.refused'), 'Driver Tool', 'OK', 'Information')
+                $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.refused'), 'PC Care', 'OK', 'Information')
                 Log-Line 'health check: the administrator prompt was refused'
                 return
             }
@@ -7202,12 +7532,35 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             Log-Line 'health check: finished (elevated)'
         } catch {
             Log-Line ('health check elevated failed: ' + $_.Exception.Message)
-            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'Driver Tool', 'OK', 'Warning') } catch { }
+            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'admin.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'PC Care', 'OK', 'Warning') } catch { }
         }
     }
 
     $hRun.Add_Click({ try { & $hRunCheck } catch { } })
     $hAdmin.Add_Click({ try { & $hRunElevated } catch { } })
+    $hCopy.Add_Click({
+        try {
+            $lines = New-Object System.Collections.ArrayList
+            $model = $null
+            try { $model = Get-HealthModel -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { $model = $null }
+            if ($null -ne $model) {
+                foreach ($card in @($model.cards)) {
+                    $tech = $null
+                    try { $tech = $card.technical } catch { $tech = $null }
+                    if ($null -eq $tech -or @($tech).Count -eq 0) { continue }
+                    $null = $lines.Add('== ' + [string]$card.title)
+                    foreach ($one in @($tech)) { $null = $lines.Add([string]$one) }
+                }
+            }
+            if ($lines.Count -eq 0) { $null = $lines.Add('no technical details were recorded for this check') }
+            $text = (@($lines) -join "`r`n")
+            [System.Windows.Forms.Clipboard]::SetText($text)
+            Log-Line ('technical details copied: ' + (@($lines).Count) + ' line(s)')
+            Set-Status (T 'cd.techCopied')
+        } catch {
+            Log-Line ('the technical details could not be copied: ' + [string]$_.Exception.Message)
+        }
+    })
     $hReport.Add_Click({
         try {
             $path = Write-Reports -State $S -OutDir $S['OutDir'] -Stamp $S['Stamp'] -OpenReport
@@ -7225,7 +7578,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
 
 function Show-Maintenance {
     if ($S['Busy']) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
     }
     $mf = New-Object System.Windows.Forms.Form
@@ -7507,7 +7860,7 @@ function Show-Maintenance {
                 }
             }
             if ($ids.Count -eq 0) {
-                try { [System.Windows.Forms.MessageBox]::Show((T 'mnt.nothingTicked'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+                try { [System.Windows.Forms.MessageBox]::Show((T 'mnt.nothingTicked'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
                 return
             }
             $ask = (T-Fmt 'mnt.confirmClean' @((Get-SizeText $bytes), [string]$ids.Count, $listText))
@@ -7710,7 +8063,7 @@ function Show-Settings {
             Apply-Language
             $dlg.Text = (T 'dlg.settings.title')
             if (-not $saved) {
-                try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.saveFailed'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+                try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.saveFailed'), 'PC Care', 'OK', 'Warning') | Out-Null } catch { }
             }
             $dlg.Close()
         } catch { }
@@ -7777,7 +8130,7 @@ function Show-Error {
     Log-Line ('ERROR ' + $What + ': ' + $msg)
     Set-Ready ($What + ' ' + $msg)
     try {
-        [System.Windows.Forms.MessageBox]::Show(($What + "`r`n`r`n" + $msg), 'Driver Tool', 'OK', 'Error') | Out-Null
+        [System.Windows.Forms.MessageBox]::Show(($What + "`r`n`r`n" + $msg), 'PC Care', 'OK', 'Error') | Out-Null
     } catch { }
 }
 
@@ -8227,7 +8580,7 @@ function Stop-Scan {
 function Start-Search {
     if ($S['Busy']) { return }
     if (-not (Test-Path -LiteralPath ([string]$S['ScriptPath']))) {
-        Set-Ready 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'
+        Set-Ready 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'
         return
     }
     Log-Line 'search: asking Windows Update for driver updates'
@@ -8247,7 +8600,7 @@ function Start-Search {
 function Start-Install {
     if ($S['Busy']) { return }
     if (-not (Test-Path -LiteralPath ([string]$S['ScriptPath']))) {
-        Set-Ready 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'
+        Set-Ready 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'
         return
     }
 
@@ -8257,7 +8610,7 @@ function Start-Install {
     }
 
     if ($picked.Count -eq 0) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickFirst'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickFirst'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
     }
 
@@ -8311,7 +8664,7 @@ function Start-Install {
 function Start-Backup {
     if ($S['Busy']) { return }
     if (-not (Test-Path -LiteralPath ([string]$S['ScriptPath']))) {
-        Set-Ready 'DriverTool.ps1 is missing next to the program. Keep DriverTool.ps1 in the same folder as DriverTool.exe.'
+        Set-Ready 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'
         return
     }
     Set-Working (T 'status.backupWorking')
@@ -8443,12 +8796,42 @@ function On-UpdateTick {
         Merge-WorkerLog $data
         if ([bool]$data.ok) { Save-UpdateCache $data }
         Apply-UpdateInfo $data
+
+        # The worker downloaded and checked the release. Applying it is the
+        # window's job, and only when it was verified: no hash, no update.
+        $doApply = $false
+        try { $doApply = ([bool]$data.ok -and [bool]$data.newer -and [bool]$data.verified) } catch { $doApply = $false }
+        if ($doApply) {
+            $blocked = $false
+            try { $blocked = (Test-UpdateBlocked ([string]$data.latest)) } catch { $blocked = $false }
+            if ($blocked) {
+                Log-Line 'update: this version was already tried in the last six hours, so it is not tried again'
+                Set-Status (T-Fmt 'status.updateStaged' @([string]$data.latest))
+            } else {
+                if (Start-SelfUpdate $data) {
+                    try { $form.Close() } catch { }
+                    return
+                }
+            }
+        } else {
+            $newer = $false
+            try { $newer = [bool]$data.newer } catch { $newer = $false }
+            if ($newer) {
+                $why = ''
+                try { $why = [string]$data.verifyError } catch { $why = '' }
+                if ($why) {
+                    Log-Line ('update: not applied, ' + $why)
+                    Set-Status (T 'status.updateBadSum')
+                }
+            }
+        }
     } catch { }
 }
 
 function Start-UpdateCheck {
+    param([switch]$Force)
     $cache = Read-UpdateCache
-    if ($cache) {
+    if ($cache -and -not $Force) {
         $fresh = $false
         try {
             $when = [datetime]::Parse([string]$cache.checkedAt)
@@ -8495,7 +8878,7 @@ function Start-UpdateDownload {
     $zipUrl = [string]$info['zipUrl']
     $sumsUrl = [string]$info['sumsUrl']
     if (-not $zipUrl -or -not $sumsUrl) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.noSums.body'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.noSums.body'), 'PC Care', 'OK', 'Warning') | Out-Null } catch { }
         return
     }
 
@@ -8525,7 +8908,7 @@ function Start-UpdateDownload {
     if (-not $want) {
         try { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue } catch { }
         Log-Line 'update download: checksums.txt has no line for this file, download deleted'
-        try { [System.Windows.Forms.MessageBox]::Show((T-Fmt 'dlg.update.badSums.body' @($name)), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T-Fmt 'dlg.update.badSums.body' @($name)), 'PC Care', 'OK', 'Warning') | Out-Null } catch { }
         Set-Status (T 'status.updateNoSums')
         return
     }
@@ -8536,7 +8919,7 @@ function Start-UpdateDownload {
     if (-not $got -or $got -ne $want) {
         try { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue } catch { }
         Log-Line ('update download: checksum mismatch (want ' + $want + ', got ' + $got + '), file deleted')
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.mismatch.body'), 'Driver Tool', 'OK', 'Error') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.update.mismatch.body'), 'PC Care', 'OK', 'Error') | Out-Null } catch { }
         Set-Status (T 'status.updateBadSum')
         return
     }
@@ -8547,6 +8930,403 @@ function Start-UpdateDownload {
     $ans = 'No'
     try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'dlg.update.title'), 'YesNo', 'Information', 'Yes')).ToString() } catch { $ans = 'No' }
     if ($ans -eq 'Yes') { try { Start-Process -FilePath $dir | Out-Null } catch { } }
+}
+
+# =====================================================================
+# Updating itself.
+#
+# Nothing is applied until the download has been checked against the
+# release checksums.txt, and nothing in the install folder is touched until
+# the whole release has been unpacked somewhere else and the program file
+# inside it has been checked too. Every failure leaves the install as it
+# was. The one moment the install changes is the swap of the program file,
+# and that swap is undone if it cannot be finished.
+# =====================================================================
+function Get-InstallDir {
+    $self = Get-SelfPath
+    if (-not $self) { return '' }
+    $d = ''
+    try { $d = Split-Path -Parent $self } catch { $d = '' }
+    return [string]$d
+}
+
+function Test-FolderWritable {
+    param([string]$Dir)
+    if (-not $Dir) { return $false }
+    if (-not (Test-Path -LiteralPath $Dir)) { return $false }
+    $probe = Join-Path $Dir ('.dt-update-' + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [System.IO.File]::WriteAllText($probe, 'x')
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+        return $true
+    } catch { return $false }
+}
+
+function Get-UpdateStatePath { return (Get-TempFilePath 'drivertool-update.state.json') }
+
+function Test-UpdateBlocked {
+    # One attempt per version per six hours. Without this a release that
+    # cannot start would be downloaded and applied on every single launch.
+    param([string]$Version)
+    if (-not $Version) { return $false }
+    $p = Get-UpdateStatePath
+    if (-not $p -or -not (Test-Path -LiteralPath $p)) { return $false }
+    try {
+        $raw = [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+        if (-not $raw -or -not $raw.Trim()) { return $false }
+        $st = ($raw | ConvertFrom-Json)
+        if ([string]$st.version -ne $Version) { return $false }
+        $when = [datetime]::Parse([string]$st.when)
+        if (((Get-Date) - $when).TotalHours -lt 6) { return $true }
+    } catch { return $false }
+    return $false
+}
+
+function Save-UpdateAttempt {
+    param([string]$Version)
+    $p = Get-UpdateStatePath
+    if (-not $p) { return }
+    try {
+        $json = @{ version = [string]$Version; when = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss') } | ConvertTo-Json
+        [System.IO.File]::WriteAllText($p, $json, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { }
+}
+
+function New-UpdateStagingDir {
+    $t = ''
+    try { $t = [string]$env:TEMP } catch { $t = '' }
+    if (-not $t) { try { $t = [System.IO.Path]::GetTempPath() } catch { $t = '' } }
+    if (-not $t) { return '' }
+    $d = Join-Path $t ('drivertool-update-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $null = New-Item -ItemType Directory -Path $d -Force -ErrorAction Stop
+        return $d
+    } catch { return '' }
+}
+
+function Expand-ReleaseZip {
+    # Unpacks into a folder of our own. A single wrapper folder is stripped, so
+    # both layouts work: files at the root, or one folder around them.
+    param([string]$ZipPath, [string]$ToDir)
+
+    try { Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop } catch { }
+    $zip = $null
+    try { $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath) } catch {
+        return ('the zip could not be opened: ' + (Get-OneLine $_.Exception.Message))
+    }
+    try {
+        $names = @()
+        foreach ($e in $zip.Entries) { if ([string]$e.FullName) { $names += [string]$e.FullName } }
+        if ($names.Count -eq 0) { return 'the zip is empty' }
+
+        $root = ''
+        $first = ([string]$names[0] -split '/')[0]
+        $all = $true
+        foreach ($n in $names) {
+            if (-not ($n -eq $first -or $n.StartsWith($first + '/'))) { $all = $false; break }
+        }
+        if ($all -and $first -and -not $first.Contains('.')) { $root = $first + '/' }
+
+        if (-not (Test-Path -LiteralPath $ToDir)) { $null = New-Item -ItemType Directory -Path $ToDir -Force }
+        foreach ($e in $zip.Entries) {
+            $rel = [string]$e.FullName
+            if (-not $rel) { continue }
+            if ($root -and $rel.StartsWith($root)) { $rel = $rel.Substring($root.Length) }
+            $rel = $rel -replace '/', '\'
+            if (-not $rel) { continue }
+            # a zip must never write outside the folder it is unpacked into
+            if ($rel.Contains('..') -or $rel.StartsWith('\') -or $rel.Contains(':')) {
+                return 'the zip holds a path outside the program folder'
+            }
+            $target = Join-Path $ToDir $rel
+            if ($rel.EndsWith('\')) {
+                if (-not (Test-Path -LiteralPath $target)) { $null = New-Item -ItemType Directory -Path $target -Force }
+                continue
+            }
+            $parent = ''
+            try { $parent = Split-Path -Parent $target } catch { $parent = '' }
+            if ($parent -and -not (Test-Path -LiteralPath $parent)) { $null = New-Item -ItemType Directory -Path $parent -Force }
+            try { [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true) } catch {
+                return ('a file could not be written: ' + (Get-OneLine $_.Exception.Message))
+            }
+        }
+        return ''
+    } finally {
+        try { $zip.Dispose() } catch { }
+    }
+}
+
+function Invoke-UpdateStaging {
+    # Runs in the background worker: download, check, unpack, check again.
+    # It never touches the install folder.
+    param([string]$ZipUrl, [string]$SumsUrl, [string]$ZipName)
+
+    $out = @{ ok = $false; error = ''; zipPath = ''; unpackDir = ''; stagingDir = ''; sumsPath = '' }
+    if (-not $ZipUrl -or -not $SumsUrl) { $out.error = 'the release does not publish both the zip and checksums.txt'; return $out }
+    if (-not $ZipName) { $ZipName = 'driver-tool-update.zip' }
+
+    $dir = New-UpdateStagingDir
+    if (-not $dir) { $out.error = 'a temporary folder could not be made'; return $out }
+    $zipPath = Join-Path $dir $ZipName
+    $sumsPath = Join-Path $dir 'checksums.txt'
+
+    try {
+        Invoke-WebRequest -Uri $ZipUrl -OutFile $zipPath -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
+        Invoke-WebRequest -Uri $SumsUrl -OutFile $sumsPath -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+    } catch {
+        $out.error = 'the download failed: ' + (Get-OneLine $_.Exception.Message)
+        try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        return $out
+    }
+
+    # 1. the zip against the published checksum. No hash, no update.
+    $want = ''
+    try { $want = Get-ChecksumForFile -Lines @(Get-Content -LiteralPath $sumsPath -ErrorAction Stop) -Name $ZipName } catch { $want = '' }
+    if (-not $want) {
+        $out.error = 'checksums.txt has no line for ' + $ZipName + ', so nothing is trusted'
+        try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        return $out
+    }
+    $got = ''
+    try { $got = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant() } catch { $got = '' }
+    if (-not $got -or $got -ne $want) {
+        $out.error = 'the zip does not match its checksum'
+        try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        return $out
+    }
+
+    # 2. unpack somewhere safe
+    $unpack = Join-Path $dir 'unpacked'
+    $why = Expand-ReleaseZip -ZipPath $zipPath -ToDir $unpack
+    if ($why) {
+        $out.error = $why
+        try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        return $out
+    }
+
+    # 3. the program file inside, against its own published checksum when the
+    #    release publishes one
+    $exePath = Join-Path $unpack 'PCCare.exe'
+    if (Test-Path -LiteralPath $exePath) {
+        $wantExe = ''
+        try { $wantExe = Get-ChecksumForFile -Lines @(Get-Content -LiteralPath $sumsPath) -Name 'PCCare.exe' } catch { $wantExe = '' }
+        if ($wantExe) {
+            $gotExe = ''
+            try { $gotExe = (Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash.ToLowerInvariant() } catch { $gotExe = '' }
+            if (-not $gotExe -or $gotExe -ne $wantExe) {
+                $out.error = 'the program file inside the zip does not match its checksum'
+                try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+                return $out
+            }
+        }
+    }
+
+    # 4. it has to be this program
+    if (-not (Test-Path -LiteralPath (Join-Path $unpack 'PCCare.ps1'))) {
+        $out.error = 'the zip does not contain PCCare.ps1'
+        try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+        return $out
+    }
+
+    $out.ok = $true
+    $out.zipPath = $zipPath
+    $out.sumsPath = $sumsPath
+    $out.unpackDir = $unpack
+    $out.stagingDir = $dir
+    return $out
+}
+
+function New-UpdaterScript {
+    # A small program in the temporary folder that outlives this one: it waits
+    # for this process to exit, copies the unpacked release over the install
+    # folder, starts the program again, and removes itself.
+    param([string]$StagingDir, [string]$UnpackDir, [string]$InstallDir, [int]$WaitPid, [string]$Target)
+
+    $path = Join-Path $StagingDir 'apply-update.ps1'
+    $text = @'
+$ErrorActionPreference = 'Continue'
+$wait = __WAIT__
+$dir = '__DIR__'
+$src = '__SRC__'
+$target = '__TARGET__'
+$log = Join-Path $dir 'PCCare.log'
+
+function Say($t) {
+    try { Add-Content -LiteralPath $log -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm:ss') + '  [update] ' + $t) } catch { }
+}
+
+Say ('waiting for pid ' + $wait + ' to exit')
+for ($i = 0; $i -lt 240; $i++) {
+    $p = $null
+    try { $p = Get-Process -Id $wait -ErrorAction SilentlyContinue } catch { $p = $null }
+    if ($null -eq $p) { break }
+    Start-Sleep -Milliseconds 250
+}
+Start-Sleep -Milliseconds 700
+
+$ok = $false
+for ($try = 1; $try -le 12; $try++) {
+    try {
+        $files = Get-ChildItem -LiteralPath $src -Recurse -File -ErrorAction Stop
+        foreach ($f in $files) {
+            $rel = $f.FullName.Substring($src.Length).TrimStart('\')
+            $dest = Join-Path $dir $rel
+            $pd = Split-Path -Parent $dest
+            if ($pd -and -not (Test-Path -LiteralPath $pd)) { $null = New-Item -ItemType Directory -Path $pd -Force }
+            Copy-Item -LiteralPath $f.FullName -Destination $dest -Force -ErrorAction Stop
+        }
+        $ok = $true
+        break
+    } catch {
+        Say ('copy attempt ' + $try + ' failed: ' + $_.Exception.Message)
+        Start-Sleep -Seconds 1
+    }
+}
+
+if ($ok) {
+    Say 'files copied'
+    $started = $false
+    try { Start-Process -FilePath $target -WorkingDirectory $dir | Out-Null; $started = $true } catch { Say ('start failed: ' + $_.Exception.Message) }
+    if (-not $started) {
+        $cmd = Join-Path $dir 'PC Care.cmd'
+        try { Start-Process -FilePath $cmd -WorkingDirectory $dir | Out-Null; $started = $true } catch { Say ('cmd start failed: ' + $_.Exception.Message) }
+    }
+    if (-not $started) {
+        try {
+            $note = Join-Path ([Environment]::GetFolderPath('Desktop')) 'driver-tool-update.txt'
+            [System.IO.File]::WriteAllText($note, 'PC Care was updated, but it could not open by itself.' + "`r`n" + 'Open the folder below and start it there.' + "`r`n`r`n" + $dir)
+        } catch { }
+        Say 'the program could not be started after the update'
+    }
+} else {
+    Say 'the update could not be copied; the install folder was left as it was'
+}
+
+try { Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue } catch { }
+try { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue } catch { }
+'@
+    $text = $text.Replace('__WAIT__', [string]$WaitPid)
+    $text = $text.Replace('__DIR__', $InstallDir)
+    $text = $text.Replace('__SRC__', $UnpackDir)
+    $text = $text.Replace('__TARGET__', $Target)
+    try {
+        [System.IO.File]::WriteAllText($path, $text, (New-Object System.Text.UTF8Encoding($true)))
+        return $path
+    } catch { return '' }
+}
+
+function Remove-StaleUpdateFiles {
+    # The first thing a new run does: clean up after an update that already
+    # happened, so a leftover file never sits next to the program.
+    $dir = Get-InstallDir
+    if ($dir) {
+        foreach ($n in @('PCCare.old.exe')) {
+            $p = Join-Path $dir $n
+            try { if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; Log-Line ('update: removed the copy from the last update: ' + $n) } } catch { }
+        }
+    }
+    $t = ''
+    try { $t = [string]$env:TEMP } catch { $t = '' }
+    if ($t) {
+        try {
+            foreach ($d in @(Get-ChildItem -LiteralPath $t -Directory -Filter 'drivertool-update-*' -ErrorAction SilentlyContinue)) {
+                $age = 0.0
+                try { $age = ((Get-Date) - $d.LastWriteTime).TotalHours } catch { $age = 0 }
+                if ($age -gt 2) { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        } catch { }
+    }
+}
+
+function Start-SelfUpdate {
+    # Called on the window thread once the worker has said the release is
+    # verified. Returns $true when the program should close and let the
+    # updater finish, $false when nothing was changed.
+    param($Data)
+
+    if ($null -eq $Data) { return $false }
+    $verified = $false
+    try { $verified = [bool]$Data.verified } catch { $verified = $false }
+    if (-not $verified) { return $false }
+
+    $unpack = ''
+    try { $unpack = [string]$Data.unpackDir } catch { $unpack = '' }
+    if (-not $unpack -or -not (Test-Path -LiteralPath $unpack)) {
+        Log-Line 'update: the unpacked release is gone, nothing applied'
+        return $false
+    }
+
+    $dir = Get-InstallDir
+    if (-not $dir) {
+        Log-Line 'update: the install folder is not known, nothing applied'
+        Set-Status (T 'status.updateFailed')
+        return $false
+    }
+    if (-not (Test-FolderWritable $dir)) {
+        Log-Line ('update: the install folder cannot be written to: ' + $dir)
+        Set-Status (T 'status.updateNoWrite')
+        return $false
+    }
+
+    $version = ''
+    try { $version = [string]$Data.latest } catch { $version = '' }
+
+    # ---- the program file itself, before anything else is touched
+    $self = Get-SelfPath
+    $isExe = ($self -like '*.exe')
+    $newExe = Join-Path $unpack 'PCCare.exe'
+    if ($isExe -and (Test-Path -LiteralPath $newExe)) {
+        $old = Join-Path $dir 'PCCare.old.exe'
+        try { if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } } catch { }
+        $renamed = $false
+        try {
+            Move-Item -LiteralPath $self -Destination $old -Force -ErrorAction Stop
+            $renamed = $true
+        } catch {
+            Log-Line ('update: the running program could not be renamed: ' + (Get-OneLine $_.Exception.Message))
+        }
+        if ($renamed) {
+            try {
+                Move-Item -LiteralPath $newExe -Destination $self -Force -ErrorAction Stop
+                Log-Line 'update: the new program file is in place'
+            } catch {
+                # put the old one back before doing anything else
+                try { Move-Item -LiteralPath $old -Destination $self -Force -ErrorAction Stop } catch { }
+                Log-Line ('update: the new program file could not be put in place, the old one was restored: ' + (Get-OneLine $_.Exception.Message))
+                Set-Status (T 'status.updateFailed')
+                return $false
+            }
+        }
+    }
+
+    $target = Join-Path $dir 'PCCare.exe'
+    if (-not (Test-Path -LiteralPath $target)) { $target = Join-Path $dir 'PC Care.cmd' }
+
+    $staging = ''
+    try { $staging = [string]$Data.stagingDir } catch { $staging = '' }
+    if (-not $staging) { try { $staging = Split-Path -Parent $unpack } catch { $staging = '' } }
+
+    $script = New-UpdaterScript -StagingDir $staging -UnpackDir $unpack -InstallDir $dir -WaitPid $PID -Target $target
+    if (-not $script) {
+        Log-Line 'update: the updater could not be written, nothing else was changed'
+        Set-Status (T 'status.updateFailed')
+        return $false
+    }
+
+    Save-UpdateAttempt $version
+    Log-Line ('update: applying ' + $version + ' into ' + $dir)
+
+    try {
+        Set-Status (T-Fmt 'status.updateApplying' @($version))
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+        Start-Sleep -Milliseconds 600
+        Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $script + '"') | Out-Null
+        return $true
+    } catch {
+        Log-Line ('update: the updater could not be started: ' + (Get-OneLine $_.Exception.Message))
+        Set-Status (T 'status.updateFailed')
+        return $false
+    }
 }
 
 function Get-DeviceFixContext {
@@ -8937,7 +9717,7 @@ function Fix-SelectedDevice {
     $it = $null
     try { if ($lvDevices.SelectedItems.Count -gt 0) { $it = $lvDevices.SelectedItems[0] } } catch { $it = $null }
     if ($null -eq $it) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
     }
     Show-FixPanel -Device $it.Tag
@@ -9011,7 +9791,7 @@ function Open-DevicePage {
         $it = $null
         try { if ($lvDevices.SelectedItems.Count -gt 0) { $it = $lvDevices.SelectedItems[0] } } catch { $it = $null }
         if ($null -eq $it) {
-            try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+            try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickDevice'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
             return
         }
         $d = $it.Tag
@@ -9050,7 +9830,7 @@ function Open-DevicePage {
 function Show-Log {
     $p = [string]$script:LogPath
     if (-not $p) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'status.logMissing'), 'Driver Tool', 'OK', 'Warning') | Out-Null } catch { }
+        try { [System.Windows.Forms.MessageBox]::Show((T 'status.logMissing'), 'PC Care', 'OK', 'Warning') | Out-Null } catch { }
         return
     }
     if (-not (Test-Path -LiteralPath $p)) { Write-LogFile 'log opened from the window' }
@@ -9058,7 +9838,7 @@ function Show-Log {
         Start-Process -FilePath $p | Out-Null
     } catch {
         try { Start-Process -FilePath 'notepad.exe' -ArgumentList ('"' + $p + '"') | Out-Null } catch {
-            try { [System.Windows.Forms.MessageBox]::Show(((T 'status.logHere') + "`r`n" + $p), 'Driver Tool', 'OK', 'Information') | Out-Null } catch { }
+            try { [System.Windows.Forms.MessageBox]::Show(((T 'status.logHere') + "`r`n" + $p), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         }
     }
     Set-Status (T-Fmt 'status.logFile' @($p))
@@ -9080,7 +9860,7 @@ $btnStop.Add_Click({
 })
 
 $btnDownload.Add_Click({
-    try { Start-UpdateDownload } catch { Show-Error 'The update could not be downloaded.' $_ }
+    try { Start-UpdateCheck -Force } catch { Show-Error 'The update could not be downloaded.' $_ }
 })
 
 $btnScan.Add_Click({
@@ -9188,7 +9968,7 @@ $form.Add_FormClosing({
     try {
         if ($S['Busy']) {
             $e.Cancel = $true
-            [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'Driver Tool', 'OK', 'Information') | Out-Null
+            [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null
         }
     } catch { }
 })
@@ -9199,10 +9979,10 @@ try {
     $m = [string]$_.Exception.Message
     Log-Line ('FATAL: ' + $m)
     try {
-        $p = Join-Path $S['OutDir'] 'driver-tool-error.txt'
-        [System.IO.File]::WriteAllText($p, ('Driver Tool stopped.' + "`r`n" + $m + "`r`n" + [string]$_.ScriptStackTrace))
+        $p = Join-Path $S['OutDir'] 'pc-care-error.txt'
+        [System.IO.File]::WriteAllText($p, ('PC Care stopped.' + "`r`n" + $m + "`r`n" + [string]$_.ScriptStackTrace))
     } catch { }
-    try { [System.Windows.Forms.MessageBox]::Show(('Driver Tool stopped.' + "`r`n`r`n" + $m), 'Driver Tool', 'OK', 'Error') | Out-Null } catch { }
+    try { [System.Windows.Forms.MessageBox]::Show(('PC Care stopped.' + "`r`n`r`n" + $m), 'PC Care', 'OK', 'Error') | Out-Null } catch { }
 }
 
 Log-Line 'run end: window closed'

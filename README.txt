@@ -1,15 +1,35 @@
-﻿Driver Tool 1.17
+﻿PC Care 1.18
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
 health of the disks, the battery and the memory, and writes a full report.
 
-Run it: double-click "Driver Tool.cmd", or DriverTool.exe once you build it.
+Run it: double-click "PC Care.cmd", or PCCare.exe once you build it.
 No console is left open, and nothing is installed on the PC.
 
-The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
+The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.18
+- The program is called PC Care now. The window, the report, the readmes, the
+  exe and the launcher all carry the new name; nothing on screen says the old one.
+- The drive numbers were wrong. Power-on hours, unsafe shutdowns and media
+  errors were being read at the wrong place in the drive's health block, so a
+  used drive reported zeros. The offsets are fixed, an empty block is reported
+  as unknown instead of zero, and the raw bytes go to the log so the next run
+  can be checked against them.
+- The Details under each card are grouped by where the facts came from, with the
+  value on the right, and the values a drive does not report are collected in one
+  line instead of repeated between the numbers. The technical strings moved off
+  the screen into the log, and there is a Copy the technical details button.
+- Three new facts: free space on the disk, how long Windows has really been
+  running (and whether Fast Startup makes a shutdown not a restart), and whether
+  real-time protection and disk encryption are on.
+- The footer now says what the program does: reading only, nothing is changed
+  unless you press something. The maintenance tools are still there.
+- The tool updates itself: it downloads the new release, checks it against the
+  release checksums.txt, and only then applies it.
 
 What is new in 1.17
 - The tool now asks for administrator rights once, at start-up, before it reads
@@ -67,7 +87,7 @@ What is new in 1.12
   quietly fell back to the plain list every time. That is fixed, and a test now
   fails if the same kind of leak comes back.
 - If the cards ever cannot be drawn, the window says so in one line, points at
-  DriverTool.log, and shows the plain list underneath. The log entry carries the
+  PCCare.log, and shows the plain list underneath. The log entry carries the
   exception type, the message, the script line and the PowerShell and .NET
   versions, so the next failure names itself instead of hiding.
 
@@ -155,7 +175,7 @@ What is new in 1.7
   Both are complete: the window, the dialogs, the fix panel, the report and the
   backup note follow the setting, and one language never shows text from the
   other. The log file stays English on purpose, because it is a technical file.
-- Settings are saved next to the program (DriverTool.settings.json), so a copy
+- Settings are saved next to the program (PCCare.settings.json), so a copy
   on a USB stick keeps its own language.
 
 One window at a time: if you open it while it is already open, it does not open
@@ -218,7 +238,7 @@ Putting an old driver back
 2. If that button is greyed out: Update driver, Browse my computer, pick the
    backup folder, tick Include subfolders, Next.
 3. If the PC itself misbehaves: System Restore, choose the point named
-   "Driver Tool".
+   "PC Care".
 4. If the screen or the network stops working: hold Shift while clicking
    Restart to get into Safe Mode, then do step 1 or 2 there.
 
@@ -242,18 +262,18 @@ service tag of your PC, so take care who you send it to. The .txt next to it is
 the plain technical version, in English, like the log.
 
 The log
-DriverTool.log sits next to the tool and records each run step by step: the
+PCCare.log sits next to the tool and records each run step by step: the
 time, the steps, warnings, errors and the result of every install or backup.
 "View log" opens it. When it passes half a megabyte it rotates to
-DriverTool.1.log, so only two files are kept. It does not record tokens or
+PCCare.1.log, so only two files are kept. It does not record tokens or
 passwords (the tool uses none), user name, machine name, serial number or the
 content of any file.
 
 Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
-user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.17.0.0) and the icon from DriverTool.ico.
+user only, without admin, and produces PCCare.exe next to the files. The
+build takes the real version number (1.17.0.0) and the icon from PCCare.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 
