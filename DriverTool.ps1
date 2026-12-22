@@ -1,5 +1,5 @@
 ﻿<#
-  Driver Tool 1.7
+  Driver Tool 1.8
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -44,7 +44,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.7'
+$ScriptVersion = '1.8'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -296,6 +296,59 @@ function T-Fmt {
 
 function Test-ArabicMode { return ($script:Lang -eq 'ar') }
 
+$script:BugChecks = @{
+    [int64]278 = @{ name = 'VIDEO_TDR_FAILURE'; en = 'The graphics driver stopped responding and Windows could not recover it. Usually a graphics driver or a card that is overheating.'; ar = 'درايفر كارت الشاشة بطل يستجيب وويندوز ماعرفش يرجّعه. غالباً درايفر كارت الشاشة أو الكارت بيسخن.' }
+    [int64]307 = @{ name = 'DPC_WATCHDOG_VIOLATION'; en = 'A driver held the machine for too long inside a deferred call. A driver problem, often storage or network.'; ar = 'درايفر مسك الجهاز وقت أطول من المسموح. مشكلة درايفر، غالباً تخزين أو شبكة.' }
+    [int64]159 = @{ name = 'DRIVER_POWER_STATE_FAILURE'; en = 'A driver did not go to sleep or wake up correctly. It shows up when the PC sleeps, resumes or shuts down.'; ar = 'درايفر ماعرفش ينام أو يصحى صح. بيظهر وقت النوم أو الاستيقاظ أو الإغلاق.' }
+    [int64]209 = @{ name = 'DRIVER_IRQL_NOT_LESS_OR_EQUAL'; en = 'A driver touched memory it should not have touched.'; ar = 'درايفر لمس ذاكرة مش من حقه يلمسها.' }
+    [int64]10 = @{ name = 'IRQL_NOT_LESS_OR_EQUAL'; en = 'A driver touched memory it should not have touched.'; ar = 'درايفر لمس ذاكرة مش من حقه يلمسها.' }
+    [int64]30 = @{ name = 'KMODE_EXCEPTION_NOT_HANDLED'; en = 'A driver or Windows component hit an error it did not handle.'; ar = 'درايفر أو مكوّن ويندوز قابل خطأ وماعالجوش.' }
+    [int64]80 = @{ name = 'PAGE_FAULT_IN_NONPAGED_AREA'; en = 'Windows asked for memory that was not there. Often a driver, sometimes failing memory.'; ar = 'ويندوز طلب ذاكرة مش موجودة. غالباً درايفر، وساعات رام بايظة.' }
+    [int64]126 = @{ name = 'SYSTEM_THREAD_EXCEPTION_NOT_HANDLED'; en = 'A Windows component or driver hit an error it did not handle.'; ar = 'مكوّن ويندوز أو درايفر قابل خطأ وماعالجوش.' }
+    [int64]292 = @{ name = 'WHEA_UNCORRECTABLE_ERROR'; en = 'The hardware itself reported an error it could not correct: the CPU, the memory or the board.'; ar = 'العتاد نفسه بلّغ عن خطأ ماعرفش يصلحه: المعالج أو الرام أو البوردة.' }
+    [int64]281 = @{ name = 'VIDEO_SCHEDULER_INTERNAL_ERROR'; en = 'The graphics scheduler failed. A graphics driver problem.'; ar = 'جدولة كارت الشاشة فشلت. مشكلة في درايفر كارت الشاشة.' }
+    [int64]59 = @{ name = 'SYSTEM_SERVICE_EXCEPTION'; en = 'A routine in a driver or Windows failed while doing a system call.'; ar = 'روتين في درايفر أو ويندوز فشل وهو بينفذ نداء نظام.' }
+    [int64]239 = @{ name = 'CRITICAL_PROCESS_DIED'; en = 'A process Windows cannot live without stopped. Often storage or a driver behind it.'; ar = 'عملية ويندوز ماعرفش يعيش من غيرها وقفت. غالباً تخزين أو درايفر وراها.' }
+    [int64]26 = @{ name = 'MEMORY_MANAGEMENT'; en = 'Windows found its memory management broken. Often failing memory or a driver.'; ar = 'ويندوز لقى إدارة الذاكرة بايظة. غالباً رام بايظة أو درايفر.' }
+    [int64]313 = @{ name = 'KERNEL_SECURITY_CHECK_FAILURE'; en = 'A Windows structure was corrupted. Often a driver.'; ar = 'بنية في ويندوز اتخربت. غالباً درايفر.' }
+    [int64]340 = @{ name = 'UNEXPECTED_STORE_EXCEPTION'; en = 'The memory store failed, which usually means the drive or its driver.'; ar = 'مخزن الذاكرة فشل، وده غالباً معناه القرص أو درايفره.' }
+}
+
+# ---- value status + freeze records ----
+$script:Str['st.available'] = @{ en = 'available'; ar = 'متاح' }
+$script:Str['st.unsupported'] = @{ en = 'not supported'; ar = 'مش مدعوم' }
+$script:Str['st.unavailable'] = @{ en = 'unavailable'; ar = 'مش متاح' }
+$script:Str['st.permission'] = @{ en = 'permission required'; ar = 'محتاج صلاحية' }
+$script:Str['st.error'] = @{ en = 'error'; ar = 'خطأ' }
+$script:Str['st.sourceLine'] = @{ en = 'Source: {0} · {1}'; ar = 'المصدر: {0} · {1}' }
+$script:Str['st.noValue'] = @{ en = 'Windows did not report this value'; ar = 'ويندوز مابلّغش عن القيمة دي' }
+$script:Str['frz.title'] = @{ en = 'Freezes and crashes'; ar = 'التهنيج والكراش' }
+$script:Str['frz.none'] = @{ en = 'Windows recorded no freeze or crash in the last {0} days.'; ar = 'ويندوز مسجلش أي تهنيج أو كراش في آخر {0} يوم.' }
+$script:Str['frz.count'] = @{ en = '{0} record(s) in the last {1} days. Each one is one moment Windows stopped or recovered.'; ar = '{0} حادثة في آخر {1} يوم. كل واحدة لحظة ويندوز وقف فيها أو رجع لوحده.' }
+$script:Str['frz.cause.bugcheck'] = @{ en = 'The PC crashed with stop code {0} ({1}).'; ar = 'الكمبيوتر كراش بكود {0} ({1}).' }
+$script:Str['frz.cause.tdr'] = @{ en = 'The graphics driver stopped responding and Windows recovered it.'; ar = 'درايفر كارت الشاشة بطل يستجيب وويندوز رجّعه لوحده.' }
+$script:Str['frz.cause.tdrpower'] = @{ en = 'The graphics driver stopped responding, and then the PC stopped without writing a crash dump.'; ar = 'درايفر كارت الشاشة بطل يستجيب، وبعدها الكمبيوتر وقف من غير ما يكتب crash dump.' }
+$script:Str['frz.cause.disk'] = @{ en = 'A disk stopped responding.'; ar = 'قرص بطل يستجيب.' }
+$script:Str['frz.cause.whea'] = @{ en = 'A hardware error was reported by the machine check.'; ar = 'فيه خطأ عتاد اتسجل من الـmachine check.' }
+$script:Str['frz.cause.apphang'] = @{ en = '{0} stopped responding.'; ar = '{0} بطل يستجيب.' }
+$script:Str['frz.cause.power'] = @{ en = 'The PC stopped without writing a crash dump: power loss or a hard hang.'; ar = 'الكمبيوتر وقف من غير ما يكتب crash dump: قطع كهرباء أو تهنيج كامل.' }
+$script:Str['frz.cause.unknown'] = @{ en = 'Windows recorded the stop, but nothing in the log points at a cause.'; ar = 'ويندوز سجل الوقفة، بس مفيش حاجة في اللوج بتشاور على سبب.' }
+$script:Str['frz.when'] = @{ en = 'When'; ar = 'امتى' }
+$script:Str['frz.what'] = @{ en = 'What Windows recorded'; ar = 'ويندوز سجل إيه' }
+$script:Str['frz.points'] = @{ en = 'What it points to'; ar = 'بيشاور على إيه' }
+$script:Str['frz.evidence'] = @{ en = 'Evidence'; ar = 'الدليل' }
+$script:Str['frz.source'] = @{ en = 'Source: System log events 41, 1001, 4101, 6008, 7, 11, 51, 129, 153, 17, 18, 19 and Application log event 1002, last {0} days.'; ar = 'المصدر: لوج النظام أحداث 41، 1001، 4101، 6008، 7، 11، 51، 129، 153، 17، 18، 19 ولوج البرامج حدث 1002، آخر {0} يوم.' }
+$script:Str['frz.ev'] = @{ en = 'Event {0} from {1}'; ar = 'حدث {0} من {1}' }
+$script:Str['frz.noDump'] = @{ en = 'no crash dump was written'; ar = 'مفيش crash dump اتكتب' }
+$script:Str['frz.tdrDriver'] = @{ en = 'driver {0}'; ar = 'الدرايفر {0}' }
+$script:Str['admin.button'] = @{ en = 'Run as administrator'; ar = 'شغّلها كمسؤول' }
+$script:Str['admin.note'] = @{ en = 'Some values need administrator rights. Windows will ask for permission.'; ar = 'فيه قيم محتاجة صلاحيات مسؤول. ويندوز هيسألك على الإذن.' }
+$script:Str['admin.refused'] = @{ en = 'The administrator prompt was refused, so the check ran without those values.'; ar = 'طلب الصلاحية اترفض، فالفحص اشتغل من غير القيم دي.' }
+$script:Str['admin.done'] = @{ en = 'Ran with administrator rights.'; ar = 'اشتغلت بصلاحيات مسؤول.' }
+$script:Str['admin.failed'] = @{ en = 'The elevated run did not start.'; ar = 'التشغيل بصلاحيات مسؤول مابدأش.' }
+$script:Str['frz.section'] = @{ en = '== {0} (last {1} days) =='; ar = '== {0} (آخر {1} يوم) ==' }
+$script:Str['frz.summaryLine'] = @{ en = '{0} record(s).'; ar = '{0} حادثة.' }
+
 # ---- backup note strings ----
 $script:Str['note.title'] = @{ en = 'Driver Tool {0} - backup of the drivers on this PC'; ar = 'أداة الدرايفر {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
 $script:Str['note.machine'] = @{ en = 'Machine        : {0}'; ar = 'الجهاز         : {0}' }
@@ -379,7 +432,7 @@ $script:Str['rep.healthTitle'] = @{ en = 'Health check'; ar = 'فحص الصحة
 $script:Str['rep.batteryName'] = @{ en = 'Battery'; ar = 'البطارية' }
 $script:Str['rep.colDisk'] = @{ en = 'Disk'; ar = 'القرص' }
 $script:Str['rep.colTemp'] = @{ en = 'Temp (C)'; ar = 'الحرارة (C)' }
-$script:Str['rep.colWear'] = @{ en = 'Wear %'; ar = 'الاستهلاك %' }
+$script:Str['rep.colWear'] = @{ en = 'Wear'; ar = 'الاستهلاك' }
 $script:Str['rep.colErrors'] = @{ en = 'Errors'; ar = 'الأخطاء' }
 $script:Str['rep.colVerdict'] = @{ en = 'Verdict'; ar = 'الخلاصة' }
 $script:Str['rep.healthNote'] = @{ en = 'These numbers come from Windows itself. They are a warning system, not a guarantee: a disk can fail while its counters still look fine, so keep backups.'; ar = 'الأرقام دي جاية من ويندوز نفسه. هي نظام تحذير مش ضمان: ممكن قرص يبوظ وعداداته لسه شايلة كويس، فخلي عندك نسخ احتياطية.' }
@@ -2418,15 +2471,41 @@ function Get-HealthDisks {
             verdict = 'ok'
         }
         try { $rec.sizeGb = [math]::Round(([double]$d.Size / 1GB), 0) } catch { }
-        $rc = $null
-        try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch { $rc = $null }
-        if ($rc) {
-            try { if ($null -ne $rc.Temperature) { $rec.temp = [string]$rc.Temperature } } catch { }
-            try { if ($null -ne $rc.Wear) { $rec.wear = [string]$rc.Wear } } catch { }
-            try { if ($null -ne $rc.ReadErrorsTotal) { $rec.readErrors = [string]$rc.ReadErrorsTotal } } catch { }
-            try { if ($null -ne $rc.WriteErrorsTotal) { $rec.writeErrors = [string]$rc.WriteErrorsTotal } } catch { }
-            try { if ($null -ne $rc.PowerOnHours) { $rec.powerOn = [string]$rc.PowerOnHours } } catch { }
+        $mk = {
+            param($Val, [string]$Src)
+            if ($null -eq $Val -or [string]$Val -eq '') {
+                return (New-HealthValue -Status 'unavailable' -Source $Src -Note (T 'diag.na'))
+            }
+            return (New-HealthValue -Value ([string]$Val) -Source $Src)
         }
+        $srcCounters = 'Get-StorageReliabilityCounter'
+        $counters = @{}
+        $rc = $null
+        $rcError = ''
+        try { $rc = Get-StorageReliabilityCounter -PhysicalDisk $d -ErrorAction Stop } catch { $rc = $null; $rcError = [string]$_.Exception.Message }
+        if ($rc) {
+            try { $counters['temp'] = (& $mk $rc.Temperature $srcCounters) } catch { $counters['temp'] = (& $mk $null $srcCounters) }
+            try {
+                if ($null -eq $rc.Wear) { $counters['wear'] = (& $mk $null $srcCounters) }
+                else { $counters['wear'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$rc.Wear)) -Source $srcCounters) }
+            } catch { $counters['wear'] = (& $mk $null $srcCounters) }
+            try { $counters['readErrors'] = (& $mk $rc.ReadErrorsTotal $srcCounters) } catch { $counters['readErrors'] = (& $mk $null $srcCounters) }
+            try { $counters['writeErrors'] = (& $mk $rc.WriteErrorsTotal $srcCounters) } catch { $counters['writeErrors'] = (& $mk $null $srcCounters) }
+            try { $counters['powerOn'] = (& $mk $rc.PowerOnHours $srcCounters) } catch { $counters['powerOn'] = (& $mk $null $srcCounters) }
+        } else {
+            $note = (T 'diag.na')
+            if ($rcError) { $note = $note + ' (' + $rcError + ')' }
+            foreach ($k in @('temp', 'wear', 'readErrors', 'writeErrors', 'powerOn')) {
+                $counters[$k] = (New-HealthValue -Status 'unavailable' -Source $srcCounters -Note $note)
+            }
+        }
+        $rec['counters'] = $counters
+        $rec['source'] = $srcCounters
+        try { $rec.temp = [string]$counters['temp'].value } catch { }
+        try { $rec.wear = [string]$counters['wear'].value } catch { }
+        try { $rec.readErrors = [string]$counters['readErrors'].value } catch { }
+        try { $rec.writeErrors = [string]$counters['writeErrors'].value } catch { }
+        try { $rec.powerOn = [string]$counters['powerOn'].value } catch { }
         $w = -1
         $t = -1
         $re = -1
@@ -2441,7 +2520,7 @@ function Get-HealthDisks {
 }
 
 function Get-HealthBattery {
-    $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = '' }
+    $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = ''; source = 'powercfg /batteryreport /XML'; status = 'unavailable'; values = @{} }
     $b = @()
     try { $b = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop) } catch { $b = @() }
     if ($b.Count -eq 0) { return $rec }
@@ -2473,11 +2552,23 @@ function Get-HealthBattery {
     if ($rec.design -gt 0 -and $rec.full -gt 0) {
         try { $rec.healthPct = [int][math]::Round((100.0 * [double]$rec.full / [double]$rec.design), 0) } catch { $rec.healthPct = -1 }
     }
+    $src = [string]$rec.source
+    if ($rec.design -gt 0) { $rec.values['design'] = (New-HealthValue -Value (T-Fmt 'diag.mWh' @([string]$rec.design)) -Source $src) }
+    else { $rec.values['design'] = (New-HealthValue -Status 'unavailable' -Source $src -Note (T 'diag.na')) }
+    if ($rec.full -gt 0) { $rec.values['full'] = (New-HealthValue -Value (T-Fmt 'diag.mWh' @([string]$rec.full)) -Source $src) }
+    else { $rec.values['full'] = (New-HealthValue -Status 'unavailable' -Source $src -Note (T 'diag.na')) }
+    if ([int]$rec.healthPct -ge 0) { $rec.values['healthPct'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$rec.healthPct)) -Source $src) }
+    else { $rec.values['healthPct'] = (New-HealthValue -Status 'unavailable' -Source $src -Note (T 'diag.na')) }
+    if ([string]$rec.cycles -ne '') { $rec.values['cycles'] = (New-HealthValue -Value ([string]$rec.cycles) -Source $src) }
+    else { $rec.values['cycles'] = (New-HealthValue -Status 'unavailable' -Source $src -Note (T 'diag.na')) }
+    if ([string]$rec.charge -ne '') { $rec.values['charge'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @([string]$rec.charge)) -Source 'Win32_Battery') }
+    else { $rec.values['charge'] = (New-HealthValue -Status 'unavailable' -Source 'Win32_Battery' -Note (T 'diag.na')) }
+    if ($rec.design -gt 0 -or $rec.full -gt 0) { $rec.status = 'available' }
     return $rec
 }
 
 function Get-HealthMemory {
-    $rec = @{ totalGb = 0; slots = 0; modules = New-Object System.Collections.ArrayList }
+    $rec = @{ totalGb = 0; slots = 0; modules = New-Object System.Collections.ArrayList; source = 'Win32_PhysicalMemory (CIM)'; status = 'unavailable' }
     try {
         $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
         $rec.totalGb = [math]::Round(([double]$os.TotalVisibleMemorySize / 1MB), 1)
@@ -2497,11 +2588,12 @@ function Get-HealthMemory {
             })
         }
     } catch { }
+    if ($rec.modules.Count -gt 0) { $rec.status = 'available' }
     return $rec
 }
 
 function Get-HealthErrors {
-    $rec = @{ days = 7; critical = 0; error = 0; groups = New-Object System.Collections.ArrayList; available = $true; total = 0 }
+    $rec = @{ days = 7; critical = 0; error = 0; groups = New-Object System.Collections.ArrayList; available = $true; total = 0; source = 'System log, Level 1 and 2'; status = 'available' }
     $ev = @()
     try {
         $start = (Get-Date).AddDays(-7)
@@ -2509,7 +2601,7 @@ function Get-HealthErrors {
     } catch {
         $msg = [string]$_.Exception.Message
         if ($msg -like '*No events were found*') { $ev = @() }
-        else { $rec.available = $false; $ev = @() }
+        else { $rec.available = $false; $rec.status = 'error'; $ev = @() }
     }
     $rec.total = $ev.Count
     foreach ($e in $ev) {
@@ -2541,20 +2633,23 @@ function Get-HealthReport {
     $h = @{
         ok = $true
         stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+        elevated = (Test-Admin)
         disks = (New-Object System.Collections.ArrayList)
         battery = $null
         memory = $null
         errors = $null
+        freezes = $null
     }
     try { $h.disks = Get-HealthDisks } catch { $h.disks = (New-Object System.Collections.ArrayList) }
     try { $h.battery = Get-HealthBattery } catch { $h.battery = $null }
     try { $h.memory = Get-HealthMemory } catch { $h.memory = $null }
     try { $h.errors = Get-HealthErrors } catch { $h.errors = $null }
+    try { $h.freezes = Get-FreezeReport -Days 14 } catch { $h.freezes = $null }
     return $h
 }
 
 function Format-HealthText {
-    param($H)
+    param($H, $F)
 
     $L = New-Object System.Collections.ArrayList
     if ($null -eq $H) {
@@ -2562,22 +2657,29 @@ function Format-HealthText {
         return $L
     }
     $null = $L.Add((T 'diag.readOnly'))
+    if ([bool]$H.elevated) { $null = $L.Add((T 'admin.done')) } else { $null = $L.Add((T 'admin.note')) }
     $null = $L.Add('')
 
+    # ---- disks
     $null = $L.Add('== ' + (T 'diag.disks') + ' ==')
     if ($null -eq $H.disks -or $H.disks.Count -eq 0) {
         $null = $L.Add((T 'diag.noDisks'))
     } else {
         foreach ($d in $H.disks) {
             $null = $L.Add((T-Fmt 'diag.diskLine' @([string]$d.model, [string]$d.media, [string]$d.sizeGb)))
-            $tmp = [string]$d.temp
-            if (-not $tmp) { $tmp = (T 'diag.na') }
-            $wr = [string]$d.wear
-            if ($wr -ne '') { $wr = (T-Fmt 'diag.pct' @($wr)) } else { $wr = (T 'diag.na') }
-            $po = [string]$d.powerOn
-            if (-not $po) { $po = (T 'diag.na') }
-            $null = $L.Add('   ' + (T 'diag.health') + ': ' + (Get-HealthWord ([string]$d.health)) + '   ' + (T 'diag.temp') + ': ' + $tmp + '   ' + (T 'diag.wear') + ': ' + $wr + '   ' + (T 'diag.powerOn') + ': ' + $po)
-            $null = $L.Add('   ' + (T 'diag.readErr') + ': ' + [string]$d.readErrors + '   ' + (T 'diag.writeErr') + ': ' + [string]$d.writeErrors)
+            $null = $L.Add('   ' + (T 'diag.health') + ': ' + (Get-HealthWord ([string]$d.health)))
+            $src = 'Get-StorageReliabilityCounter'
+            $c = $null
+            try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
+            if ($null -ne $c -and $c.Count -gt 0) {
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.temp') $c['temp']))
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.wear') $c['wear']))
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.powerOn') $c['powerOn']))
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.readErr') $c['readErrors']))
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.writeErr') $c['writeErrors']))
+            } else {
+                $null = $L.Add('   ' + (Format-HealthValue (T 'diag.temp') $null))
+            }
             $why = (T 'diag.v.okWhy')
             $vname = (T 'diag.v.ok')
             if ([string]$d.verdict -eq 'watch') { $vname = (T 'diag.v.watch'); $why = (T 'diag.v.watchWhy') }
@@ -2587,24 +2689,22 @@ function Format-HealthText {
         }
     }
 
-    $anyCounter = $false
-    if ($null -ne $H.disks) {
-        foreach ($d in $H.disks) { if ([string]$d.temp -ne '' -or [string]$d.wear -ne '') { $anyCounter = $true } }
-    }
-    if ($null -ne $H.disks -and $H.disks.Count -gt 0 -and -not $anyCounter) { $null = $L.Add((T 'diag.needAdmin')) }
-    $null = $L.Add('')
-
+    # ---- battery
     $null = $L.Add('== ' + (T 'diag.battery') + ' ==')
     $b = $H.battery
     if ($null -eq $b -or -not [bool]$b.present) {
         $null = $L.Add((T 'diag.noBattery'))
     } else {
         if ($b.name) { $null = $L.Add([string]$b.name) }
-        $null = $L.Add('   ' + (T 'diag.design') + ': ' + (T-Fmt 'diag.mWh' @([string]$b.design)))
-        $null = $L.Add('   ' + (T 'diag.full') + ': ' + (T-Fmt 'diag.mWh' @([string]$b.full)))
-        if ([int]$b.healthPct -ge 0) { $null = $L.Add('   ' + (T 'diag.battHealth') + ': ' + (T-Fmt 'diag.pct' @([string]$b.healthPct))) }
-        if ([string]$b.cycles -ne '') { $null = $L.Add('   ' + (T 'diag.cycles') + ': ' + [string]$b.cycles) }
-        if ([string]$b.charge -ne '') { $null = $L.Add('   ' + (T 'diag.charge') + ': ' + (T-Fmt 'diag.pct' @([string]$b.charge))) }
+        $bv = $null
+        try { $bv = ConvertTo-HealthMap $b.values } catch { $bv = $null }
+        if ($null -ne $bv -and $bv.Count -gt 0) {
+            $null = $L.Add('   ' + (Format-HealthValue (T 'diag.design') $bv['design']))
+            $null = $L.Add('   ' + (Format-HealthValue (T 'diag.full') $bv['full']))
+            $null = $L.Add('   ' + (Format-HealthValue (T 'diag.battHealth') $bv['healthPct']))
+            $null = $L.Add('   ' + (Format-HealthValue (T 'diag.cycles') $bv['cycles']))
+            $null = $L.Add('   ' + (Format-HealthValue (T 'diag.charge') $bv['charge']))
+        }
         $why = (T 'diag.battGood')
         if ([int]$b.healthPct -ge 0 -and [int]$b.healthPct -lt 80) { $why = (T 'diag.battWatch') }
         if ([int]$b.healthPct -ge 0 -and [int]$b.healthPct -lt 60) { $why = (T 'diag.battBad') }
@@ -2612,6 +2712,7 @@ function Format-HealthText {
     }
     $null = $L.Add('')
 
+    # ---- memory
     $null = $L.Add('== ' + (T 'diag.memory') + ' ==')
     $m = $H.memory
     if ($null -ne $m) {
@@ -2623,6 +2724,7 @@ function Format-HealthText {
     }
     $null = $L.Add('')
 
+    # ---- system errors
     $null = $L.Add('== ' + (T 'diag.errors') + ' ==')
     $e = $H.errors
     if ($null -eq $e) {
@@ -2639,7 +2741,290 @@ function Format-HealthText {
             if ($note) { $null = $L.Add('      ' + $note) }
         }
     }
+    $null = $L.Add('')
+
+    # ---- freezes and crashes
+    $fr = $F
+    if ($null -eq $fr) { try { $fr = $H.freezes } catch { $fr = $null } }
+    $days = 14
+    if ($null -ne $fr) { try { $days = [int]$fr.days } catch { $days = 14 } }
+    $null = $L.Add((T-Fmt 'frz.section' @((T 'frz.title'), [string]$days)))
+    if ($null -eq $fr) {
+        $null = $L.Add((T 'diag.notAvailable'))
+    } else {
+        $null = $L.Add((T-Fmt 'frz.source' @([string]$days)))
+        $eps = $null
+        try { $eps = $fr.episodes } catch { $eps = $null }
+        if ($null -eq $eps -or $eps.Count -eq 0) {
+            $null = $L.Add((T-Fmt 'frz.none' @([string]$days)))
+        } else {
+            $null = $L.Add((T-Fmt 'frz.count' @([string]$eps.Count, [string]$days)))
+            foreach ($ep in $eps) {
+                $when = ''
+                try { $when = ([datetime]$ep.time).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+                $null = $L.Add('')
+                $null = $L.Add('   ' + $when + '   ' + (Get-FreezeCauseText $ep))
+                if ([string]$ep.cause -eq 'bugcheck') {
+                    $meaning = Get-BugCheckMeaning ([int64]$ep.bugcheck)
+                    if ($meaning) { $null = $L.Add('      ' + $meaning) }
+                }
+                if ([string]$ep.what) { $null = $L.Add('      ' + (T 'frz.evidence') + ': ' + [string]$ep.what) }
+            }
+        }
+    }
     return $L
+}
+
+
+# =====================================================================
+# Every number the tool shows carries its own status and source, so a
+# value that Windows did not give is never shown as a number.
+# =====================================================================
+function ConvertTo-HealthMap {
+    param($Obj)
+    $h = @{}
+    if ($null -eq $Obj) { return $h }
+    if ($Obj -is [hashtable]) { return $Obj }
+    try {
+        foreach ($p in $Obj.PSObject.Properties) { $h[[string]$p.Name] = $p.Value }
+    } catch { }
+    return $h
+}
+
+function New-HealthValue {
+    param($Value = '', [string]$Status = 'available', [string]$Source = '', [string]$Note = '')
+    return @{ value = $Value; status = $Status; source = $Source; note = $Note }
+}
+
+function Get-StatusWord {
+    param([string]$Status)
+    if ($Status -eq 'unsupported') { return (T 'st.unsupported') }
+    if ($Status -eq 'unavailable') { return (T 'st.unavailable') }
+    if ($Status -eq 'permission') { return (T 'st.permission') }
+    if ($Status -eq 'error') { return (T 'st.error') }
+    return (T 'st.available')
+}
+
+function Format-HealthValue {
+    param([string]$Label, $V)
+    if ($null -eq $V) { return ($Label + ': ' + (T 'st.noValue') + ' [' + (Get-StatusWord 'unavailable') + ']') }
+    $st = [string]$V.status
+    if ($st -eq 'available' -and [string]$V.value -ne '') { return ($Label + ': ' + [string]$V.value) }
+    $why = [string]$V.note
+    if (-not $why) { $why = (T 'st.noValue') }
+    return ($Label + ': ' + $why + ' [' + (Get-StatusWord $st) + ']')
+}
+
+# =====================================================================
+# Freezes and crashes: what Windows itself recorded.
+# A cause is named only when the records point at it. When they do not,
+# the report says so instead of guessing.
+# =====================================================================
+function Get-BugCheckName {
+    param([int64]$Code)
+    $e = $script:BugChecks[$Code]
+    if ($null -eq $e) { return '' }
+    return [string]$e.name
+}
+
+function Get-BugCheckMeaning {
+    param([int64]$Code)
+    $e = $script:BugChecks[$Code]
+    if ($null -eq $e) { return '' }
+    return [string]$e[$script:Lang]
+}
+
+function Convert-FreezeEvent {
+    param($Event)
+
+    $rec = @{
+        time = (Get-Date)
+        id = 0
+        source = ''
+        level = 0
+        bugcheck = -1
+        param1 = ''
+        app = ''
+        detail = ''
+    }
+    try { $rec.time = [datetime]$Event.TimeCreated } catch { $rec.time = Get-Date }
+    try { $rec.id = [int]$Event.Id } catch { $rec.id = 0 }
+    try { $rec.source = [string]$Event.ProviderName } catch { $rec.source = '' }
+    try { $rec.level = [int]$Event.Level } catch { $rec.level = 0 }
+
+    $msg = ''
+    try { $msg = [string]$Event.Message } catch { $msg = '' }
+
+    # 1001 (BugCheck) and 41 (Kernel-Power) both carry the code in their first field
+    if ($rec.id -eq 1001 -or $rec.id -eq 41) {
+        $props = @()
+        try { $props = @($Event.Properties) } catch { $props = @() }
+        if ($props.Count -gt 0) {
+            try { $rec.bugcheck = [int64]$props[0].Value } catch { $rec.bugcheck = -1 }
+        }
+        if ($props.Count -gt 1) {
+            try { $rec.param1 = ([string]$props[1].Value).Trim() } catch { $rec.param1 = '' }
+        }
+    }
+
+    # 4101: "Display driver nvlddmkm stopped responding and has successfully recovered."
+    if ($rec.id -eq 4101) {
+        $m = [regex]::Match($msg, 'Display driver (\S+)')
+        if ($m.Success) { $rec.detail = $m.Groups[1].Value }
+    }
+
+    # 1002: the program that stopped responding
+    if ($rec.id -eq 1002) {
+        $props = @()
+        try { $props = @($Event.Properties) } catch { $props = @() }
+        if ($props.Count -gt 0) {
+            try { $rec.app = ([string]$props[0].Value).Trim() } catch { $rec.app = '' }
+        }
+        if (-not $rec.app) {
+            $m = [regex]::Match($msg, 'The program (\S+)')
+            if ($m.Success) { $rec.app = $m.Groups[1].Value }
+        }
+    }
+
+    if (-not $rec.detail) {
+        try { $rec.detail = (Get-OneLine $msg) } catch { $rec.detail = '' }
+    }
+    if ($rec.detail.Length -gt 220) { $rec.detail = $rec.detail.Substring(0, 220) + '...' }
+    return $rec
+}
+
+function Get-FreezeEvents {
+    param([int]$Days = 14)
+
+    $out = New-Object System.Collections.ArrayList
+    $start = (Get-Date).AddDays(-1 * $Days)
+
+    $sysIds = @(41, 1001, 4101, 6008, 7, 11, 51, 129, 153, 17, 18, 19)
+    $ev = @()
+    try { $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = $sysIds; StartTime = $start } -MaxEvents 400 -ErrorAction Stop) } catch { $ev = @() }
+    foreach ($e in $ev) {
+        try { $null = $out.Add((Convert-FreezeEvent $e)) } catch { }
+    }
+
+    $ev2 = @()
+    try { $ev2 = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1002; StartTime = $start } -MaxEvents 100 -ErrorAction Stop) } catch { $ev2 = @() }
+    foreach ($e in $ev2) {
+        try { $null = $out.Add((Convert-FreezeEvent $e)) } catch { }
+    }
+
+    return ,$out
+}
+
+function Group-FreezeEpisodes {
+    param($Events, [int]$WindowMinutes = 3)
+
+    $episodes = New-Object System.Collections.ArrayList
+    if ($null -eq $Events) { return ,$episodes }
+    $sorted = @($Events | Sort-Object -Property @{ Expression = { $_.time } })
+    if ($sorted.Count -eq 0) { return ,$episodes }
+
+    $current = $null
+    foreach ($e in $sorted) {
+        $t = [datetime]$e.time
+        if ($null -eq $current -or (($t - [datetime]$current.time).TotalMinutes -gt $WindowMinutes)) {
+            if ($null -ne $current) { $null = $episodes.Add($current) }
+            $current = @{ time = $t; events = (New-Object System.Collections.ArrayList) }
+        }
+        $null = $current.events.Add($e)
+        # keep the earliest time in the group
+        if ($t -lt [datetime]$current.time) { $current.time = $t }
+    }
+    if ($null -ne $current) { $null = $episodes.Add($current) }
+
+    $result = New-Object System.Collections.ArrayList
+    foreach ($ep in $episodes) {
+        $ids = @($ep.events | ForEach-Object { [int]$_.id })
+        $cause = 'unknown'
+        $arg = ''
+        $bc = -1
+        $app = ''
+        $driver = ''
+
+        foreach ($e in $ep.events) {
+            if ([int]$e.id -eq 1001 -and [int64]$e.bugcheck -gt 0) { $bc = [int64]$e.bugcheck }
+            if ([int]$e.id -eq 41 -and [int64]$e.bugcheck -gt 0 -and $bc -le 0) { $bc = [int64]$e.bugcheck }
+            if ([int]$e.id -eq 4101 -and -not $driver) { $driver = [string]$e.detail }
+            if ([int]$e.id -eq 1002 -and -not $app) { $app = [string]$e.app }
+        }
+
+        $hasStop = (($ids -contains 41) -or ($ids -contains 6008))
+        $hasTdr = ($ids -contains 4101)
+
+        if ($bc -gt 0) {
+            $cause = 'bugcheck'
+        } elseif ($hasTdr -and $hasStop) {
+            $cause = 'tdrpower'
+        } elseif ($hasTdr) {
+            $cause = 'tdr'
+        } elseif (($ids -contains 129) -or ($ids -contains 153) -or ($ids -contains 7) -or ($ids -contains 11) -or ($ids -contains 51)) {
+            $cause = 'disk'
+        } elseif (($ids -contains 17) -or ($ids -contains 18) -or ($ids -contains 19)) {
+            $cause = 'whea'
+        } elseif ($app) {
+            $cause = 'apphang'
+            $arg = $app
+        } elseif (($ids -contains 41) -or ($ids -contains 6008)) {
+            $cause = 'power'
+        }
+
+        $what = New-Object System.Collections.ArrayList
+        foreach ($e in $ep.events) {
+            $null = $what.Add((T-Fmt 'frz.ev' @([string]$e.id, [string]$e.source)))
+        }
+
+        $null = $result.Add(@{
+            time    = $ep.time
+            cause   = $cause
+            bugcheck = $bc
+            arg     = $arg
+            driver  = $driver
+            count   = $ep.events.Count
+            what    = ($what -join '; ')
+            events  = $ep.events
+        })
+    }
+    return ,$result
+}
+
+function Get-FreezeCauseText {
+    param($Episode)
+    $cause = [string]$Episode.cause
+    if ($cause -eq 'bugcheck') {
+        $bc = [int64]$Episode.bugcheck
+        $name = Get-BugCheckName $bc
+        if (-not $name) { $name = (T 'rep.unknown') }
+        return (T-Fmt 'frz.cause.bugcheck' @(('0x' + $bc.ToString('X')), $name))
+    }
+    if ($cause -eq 'tdr') {
+        $txt = (T 'frz.cause.tdr')
+        if ($Episode.driver) { $txt = $txt + ' (' + (T-Fmt 'frz.tdrDriver' @([string]$Episode.driver)) + ')' }
+        return $txt
+    }
+    if ($cause -eq 'tdrpower') {
+        $txt = (T 'frz.cause.tdrpower')
+        if ($Episode.driver) { $txt = $txt + ' (' + (T-Fmt 'frz.tdrDriver' @([string]$Episode.driver)) + ')' }
+        return $txt
+    }
+    if ($cause -eq 'disk') { return (T 'frz.cause.disk') }
+    if ($cause -eq 'whea') { return (T 'frz.cause.whea') }
+    if ($cause -eq 'apphang') { return (T-Fmt 'frz.cause.apphang' @([string]$Episode.arg)) }
+    if ($cause -eq 'power') { return (T 'frz.cause.power') }
+    return (T 'frz.cause.unknown')
+}
+
+function Get-FreezeReport {
+    param([int]$Days = 14)
+    $rec = @{ ok = $true; days = $Days; episodes = (New-Object System.Collections.ArrayList); events = 0; available = $true }
+    $ev = New-Object System.Collections.ArrayList
+    try { $ev = Get-FreezeEvents -Days $Days } catch { $rec.available = $false; $ev = (New-Object System.Collections.ArrayList) }
+    $rec.events = $ev.Count
+    try { $rec.episodes = Group-FreezeEpisodes -Events $ev } catch { $rec.episodes = (New-Object System.Collections.ArrayList) }
+    return $rec
 }
 
 function Add-HtmlTable {
@@ -2964,23 +3349,37 @@ function Write-Reports {
             $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.noDisks')) + '</div>')
         } else {
             $hdRows = New-Object System.Collections.ArrayList
+            $cellText = {
+                param($V)
+                if ($null -eq $V) { return (Get-StatusWord 'unavailable') }
+                if ([string]$V.status -eq 'available' -and [string]$V.value -ne '') { return [string]$V.value }
+                return (Get-StatusWord ([string]$V.status))
+            }
             foreach ($d in $health.disks) {
                 $vname = (T 'diag.v.ok')
                 if ([string]$d.verdict -eq 'watch') { $vname = (T 'diag.v.watch') }
                 if ([string]$d.verdict -eq 'act') { $vname = (T 'diag.v.act') }
-                $errText = (([string]$d.readErrors) + ' / ' + ([string]$d.writeErrors)).Trim()
-                $wearText = [string]$d.wear
-                if (-not $wearText) { $wearText = '-' }
+                $c = $null
+                try { $c = ConvertTo-HealthMap $d.counters } catch { $c = $null }
+                $errText = '-'
+                $wearText = '-'
+                $tempText = '-'
+                if ($null -ne $c -and $c.Count -gt 0) {
+                    $errText = (& $cellText $c['readErrors']) + ' / ' + (& $cellText $c['writeErrors'])
+                    $wearText = (& $cellText $c['wear'])
+                    $tempText = (& $cellText $c['temp'])
+                }
                 $null = $hdRows.Add(@(
                     ([string]$d.model + '  (' + [string]$d.media + ', ' + [string]$d.sizeGb + ' GB)'),
                     (Get-HealthWord ([string]$d.health)),
-                    [string]$d.temp,
+                    $tempText,
                     $wearText,
                     $errText,
                     $vname
                 ))
             }
             Add-HtmlTable -Lines $html -Headers @((T 'rep.colDisk'), (T 'diag.health'), (T 'rep.colTemp'), (T 'rep.colWear'), (T 'rep.colErrors'), (T 'rep.colVerdict')) -Rows $hdRows
+            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('Get-StorageReliabilityCounter', (Get-StatusWord 'available')))) + '</div>')
         }
         $null = $html.Add('<h3>' + (Html-Text (T 'diag.battery')) + '</h3>')
         $b = $health.battery
@@ -2994,6 +3393,7 @@ function Write-Reports {
             if ([int]$b.healthPct -ge 0) { $null = $hbRows.Add(@((T 'diag.battHealth'), (T-Fmt 'diag.pct' @([string]$b.healthPct)))) }
             if ([string]$b.cycles -ne '') { $null = $hbRows.Add(@((T 'diag.cycles'), [string]$b.cycles)) }
             Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), (T 'rep.value')) -Rows $hbRows
+            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('powercfg /batteryreport /XML', (Get-StatusWord ([string]$b.status))))) + '</div>')
         }
         $null = $html.Add('<h3>' + (Html-Text (T 'diag.memory')) + '</h3>')
         $m = $health.memory
@@ -3009,6 +3409,7 @@ function Write-Reports {
                 ))
             }
             Add-HtmlTable -Lines $html -Headers @((T 'rep.item'), 'GB', 'MHz', (T 'col.provider'), (T 'rep.colNote')) -Rows $hmRows
+            $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('Win32_PhysicalMemory', (Get-StatusWord ([string]$m.status))))) + '</div>')
             $null = $html.Add('<div class="small">' + (Html-Text (T 'diag.memNote')) + '</div>')
         }
         $null = $html.Add('<h3>' + (Html-Text (T 'diag.errors')) + '</h3>')
@@ -3027,8 +3428,40 @@ function Write-Reports {
             }
             Add-HtmlTable -Lines $html -Headers @((T 'col.provider'), 'ID', (T 'rep.colNo'), (T 'col.date'), (T 'rep.colNote')) -Rows $heRows
         }
+        $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'st.sourceLine' @('System log, Level 1 and 2', (Get-StatusWord 'available')))) + '</div>')
     } else {
         $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
+    }
+
+    # Freezes and crashes
+    $null = $html.Add('<h2>' + (Html-Text (T 'frz.title')) + '</h2>')
+    $fr = $null
+    try { $fr = $health.freezes } catch { $fr = $null }
+    if ($null -eq $fr) { try { $fr = $State['Freezes'] } catch { $fr = $null } }
+    if ($null -eq $fr) {
+        $null = $html.Add('<div class="box">' + (Html-Text (T 'diag.notAvailable')) + '</div>')
+    } else {
+        $days = 14
+        try { $days = [int]$fr.days } catch { $days = 14 }
+        $null = $html.Add('<div class="small">' + (Html-Text (T-Fmt 'frz.source' @([string]$days))) + '</div>')
+        $eps = $null
+        try { $eps = $fr.episodes } catch { $eps = $null }
+        if ($null -eq $eps -or $eps.Count -eq 0) {
+            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'frz.none' @([string]$days))) + '</div>')
+        } else {
+            $null = $html.Add('<div class="box">' + (Html-Text (T-Fmt 'frz.count' @([string]$eps.Count, [string]$days))) + '</div>')
+            $hfRows = New-Object System.Collections.ArrayList
+            foreach ($ep in $eps) {
+                $when = ''
+                try { $when = ([datetime]$ep.time).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
+                $causeText = (Get-FreezeCauseText $ep)
+                $meaning = ''
+                if ([string]$ep.cause -eq 'bugcheck') { $meaning = Get-BugCheckMeaning ([int64]$ep.bugcheck) }
+                if ($meaning) { $causeText = $causeText + ' ' + $meaning }
+                $null = $hfRows.Add(@($when, $causeText, [string]$ep.what))
+            }
+            Add-HtmlTable -Lines $html -Headers @((T 'frz.when'), (T 'frz.points'), (T 'frz.evidence')) -Rows $hfRows
+        }
     }
 
     # Diagnostics
@@ -3506,6 +3939,7 @@ $S['Stamp'] = $Stamp
 $S['Shown'] = 0
 $S['ScriptPath'] = Get-WorkerScript
 $S['Health'] = $null
+$S['Freezes'] = $null
 
 Initialize-Language
 
@@ -3904,22 +4338,54 @@ function Show-Health {
     $hRun.FlatAppearance.BorderSize = 0
     $hf.Controls.Add($hRun)
 
+    $hAdmin = New-Object System.Windows.Forms.Button
+    $hAdmin.Text = (T 'admin.button')
+    $hAdmin.Location = New-Object System.Drawing.Point(152, 512)
+    $hAdmin.Size = New-Object System.Drawing.Size(180, 32)
+    $hf.Controls.Add($hAdmin)
+    if (Test-Admin) { $hAdmin.Visible = $false }
+
     $hReport = New-Object System.Windows.Forms.Button
     $hReport.Text = (T 'btn.report')
-    $hReport.Location = New-Object System.Drawing.Point(532, 512)
+    $hReport.Location = New-Object System.Drawing.Point(540, 512)
     $hReport.Size = New-Object System.Drawing.Size(120, 32)
     $hf.Controls.Add($hReport)
 
     $hClose = New-Object System.Windows.Forms.Button
     $hClose.Text = (T 'btn.close')
-    $hClose.Location = New-Object System.Drawing.Point(660, 512)
-    $hClose.Size = New-Object System.Drawing.Size(106, 32)
+    $hClose.Location = New-Object System.Drawing.Point(668, 512)
+    $hClose.Size = New-Object System.Drawing.Size(98, 32)
     $hf.Controls.Add($hClose)
+
+    # One place that reads the worker's answer and draws it, used by both runs.
+    $hApply = {
+        param([string]$OutPath)
+        $data = $null
+        if ($OutPath -and (Test-Path -LiteralPath $OutPath)) {
+            $raw = ''
+            try { $raw = [System.IO.File]::ReadAllText($OutPath) } catch { $raw = '' }
+            if ($raw) { try { $data = ($raw | ConvertFrom-Json) } catch { $data = $null } }
+            try { Remove-Item -LiteralPath $OutPath -Force -ErrorAction SilentlyContinue } catch { }
+        }
+        $S['Health'] = $null
+        $S['Freezes'] = $null
+        if ($null -ne $data) {
+            try { if ($data.health) { $S['Health'] = $data.health } } catch { }
+            try { if ($data.freezes) { $S['Freezes'] = $data.freezes } } catch { }
+        }
+        if ($null -eq $S['Freezes'] -and $null -ne $S['Health']) {
+            try { if ($S['Health'].freezes) { $S['Freezes'] = $S['Health'].freezes } } catch { }
+        }
+        $lines = Format-HealthText $S['Health'] $S['Freezes']
+        $hBox.Text = ($lines -join "`r`n")
+        try {
+            if ($null -ne $S['Health'] -and [bool]$S['Health'].elevated) { $hAdmin.Visible = $false }
+        } catch { }
+    }
 
     $hRunCheck = {
         $hBox.Text = (T 'diag.working')
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
-        $data = $null
         try {
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath ''
@@ -3928,28 +4394,14 @@ function Show-Health {
                 return
             }
             $proc = $S['WorkerProc']
-            $wait = $null
-            if ($null -ne $proc) { try { $wait = $proc.WaitForExit(120000) } catch { $wait = $null } }
-            if ($null -eq $proc) {
-                $deadline = (Get-Date).AddSeconds(120)
-                while ((Get-Date) -lt $deadline) {
-                    if (Test-Path -LiteralPath $out) { break }
-                    try { [System.Windows.Forms.Application]::DoEvents() } catch { }
-                    Start-Sleep -Milliseconds 200
-                }
+            if ($null -ne $proc) { try { $null = $proc.WaitForExit(120000) } catch { } }
+            $deadline = (Get-Date).AddSeconds(150)
+            while ((Get-Date) -lt $deadline) {
+                if (Test-Path -LiteralPath $out) { break }
+                try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+                Start-Sleep -Milliseconds 200
             }
-            if (Test-Path -LiteralPath $out) {
-                $raw = ''
-                try { $raw = [System.IO.File]::ReadAllText($out) } catch { $raw = '' }
-                if ($raw) { try { $data = ($raw | ConvertFrom-Json) } catch { $data = $null } }
-                try { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue } catch { }
-            }
-            $S['Health'] = $null
-            if ($null -ne $data) {
-                try { if ($data.health) { $S['Health'] = $data.health } } catch { }
-            }
-            $lines = Format-HealthText $S['Health']
-            $hBox.Text = ($lines -join "`r`n")
+            & $hApply $out
             Log-Line 'health check: finished'
         } catch {
             $hBox.Text = (T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message
@@ -3957,7 +4409,33 @@ function Show-Health {
         }
     }
 
+    $hRunElevated = {
+        $hBox.Text = (T 'diag.working')
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+        try {
+            $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
+            $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath '' -Elevated
+            if (-not $ok) {
+                $hBox.Text = (T 'admin.refused')
+                Log-Line 'health check: the administrator prompt was refused'
+                return
+            }
+            $deadline = (Get-Date).AddSeconds(180)
+            while ((Get-Date) -lt $deadline) {
+                if (Test-Path -LiteralPath $out) { break }
+                try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+                Start-Sleep -Milliseconds 250
+            }
+            & $hApply $out
+            Log-Line 'health check: finished (elevated)'
+        } catch {
+            $hBox.Text = (T 'admin.failed') + "`r`n`r`n" + [string]$_.Exception.Message
+            Log-Line ('health check elevated failed: ' + $_.Exception.Message)
+        }
+    }
+
     $hRun.Add_Click({ try { & $hRunCheck } catch { } })
+    $hAdmin.Add_Click({ try { & $hRunElevated } catch { } })
     $hReport.Add_Click({
         try {
             $path = Write-Reports -State $S -OutDir $S['OutDir'] -Stamp $S['Stamp'] -OpenReport

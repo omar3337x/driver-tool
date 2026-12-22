@@ -1,4 +1,4 @@
-Driver Tool 1.7
+Driver Tool 1.8
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,23 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so DriverTool.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.8
+- Freezes and crashes: a new section that reads what Windows itself recorded
+  and says why the PC stopped. It looks at display driver timeouts (4101),
+  bugchecks (1001), unexpected shutdowns (41 and 6008), application hangs
+  (1002), disk resets and timeouts (7, 11, 51, 129, 153) and hardware errors
+  (17, 18, 19) over the last 14 days, groups the records that belong to the
+  same moment, and gives each stop a plain reason: a graphics driver that hung,
+  a crash with a named stop code, a disk that stopped answering, a hardware
+  error, an application that stopped responding, or a stop with no crash dump.
+  When the records do not point at a cause, it says exactly that instead of
+  guessing.
+- Every value now carries its status and its source: available, not supported,
+  unavailable, permission required, or error. A value Windows did not report is
+  never shown as a number, and each section names where its numbers came from.
+- "Run as administrator" in the health window, for the values that need it.
+  Without it those values show "permission required" and the reason.
 
 What is new in 1.7
 - Health check: a new button that reads the disks (Windows storage reliability
@@ -39,8 +56,9 @@ The five things it does
    called "Driver Backups" on the Desktop, with a how-to-restore.txt inside.
    Windows does the copying (Export-WindowsDriver, or pnputil when that is not
    available). Nothing is downloaded. It also tries to make a restore point.
-4. Health check: disks, battery, memory and system errors, with one plain line
-   per finding saying what it means.
+4. Health check: disks, battery, memory, system errors, and the freezes and
+   crashes Windows recorded, with one plain line per finding saying what it
+   means.
 5. Writes an HTML report: every device, what is available, install results, the
    backup, the health check, the log path, and the vendor link for each device.
    The exact model, service tag and main board are at the top so you can find
@@ -114,7 +132,7 @@ Building the exe
 Double-click "Build exe.cmd" once. It downloads the ps2exe build tool from the
 official PowerShell Gallery (powershellgallery.com), installs it for the current
 user only, without admin, and produces DriverTool.exe next to the files. The
-build takes the real version number (1.7.0.0) and the icon from DriverTool.ico.
+build takes the real version number (1.8.0.0) and the icon from DriverTool.ico.
 The ps2exe module stays installed for this user. To remove it:
   Uninstall-Module ps2exe
 
