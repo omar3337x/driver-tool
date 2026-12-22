@@ -1,4 +1,4 @@
-﻿PC Care 1.18.2
+﻿PC Care 1.19.0
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,36 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.19.0
+- One window. A header with the name and the version, a row of tabs (Devices,
+  Health, Maintenance, Report) and a footer that says what the program is doing
+  and holds the buttons. The health and maintenance screens open inside this
+  window instead of as separate windows.
+- If a screen cannot be drawn, its tab says so and offers to open that screen in
+  its own window or to draw it again. A screen failing never takes the window
+  down with it.
+- Windows Update is judged by what Windows Update recorded: when its last check
+  finished with nothing wrong, and how many attempts failed in the last 14 days.
+  It is never judged by whether its services are running, because on Windows 10
+  and 11 those services are set to start on demand and sit stopped on a healthy
+  machine. A stopped update service is a fact, not a fault, and the report says
+  so in the same line.
+- A device row that is flagged now says why on the row itself: the problem code
+  Windows reports, or "Update available".
+- The install button says how many it is about to install, for example
+  "Install selected (3)", so there is no doubt about what a press will do.
+- Free space stays on the Disks card next to the capacity, with the same warning
+  below 10 percent and the same "Free up space" button.
+- Power-on hours are only described in years above a full year of use. Below
+  that the card gives months instead, so 1820 hours reads as about 3 months, not
+  as three years.
+- Every stop is one row in the Details of the freezes card: when it happened,
+  what happened, and then the log line and the power at that moment when those
+  are known.
+- The report opens with a line saying what it contains: what Windows reports
+  about this PC, no files, no passwords, no personal documents. Print it or save
+  it as PDF from your browser.
 
 What is new in 1.18.2
 - The three cards that name a problem now carry the button that deals with it,

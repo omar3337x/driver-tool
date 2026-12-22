@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.18.2
+  PC Care 1.19.0
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.18.2'
+$ScriptVersion = '1.19.0'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -530,6 +530,41 @@ $script:Str['act.maint'] = @{ en = 'Run the check'; ar = 'ابدأ الفحص' }
 $script:Str['act.maintWhy'] = @{ en = 'Runs the system file check, the disk check and the cleanup scan, and reports what they found.'; ar = 'بيشغّل فحص ملفات النظام وفحص القرص وفحص التنظيف، وبيقول لقى إيه.' }
 $script:Str['act.inTool'] = @{ en = 'In the tool: {0}'; ar = 'في الأداة: {0}' }
 $script:Str['cd.version'] = @{ en = 'Version'; ar = 'النسخة' }
+$script:Str['tab.devices'] = @{ en = 'Devices'; ar = 'الأجهزة' }
+$script:Str['tab.health'] = @{ en = 'Health'; ar = 'الصحة' }
+$script:Str['tab.maint'] = @{ en = 'Maintenance'; ar = 'الصيانة' }
+$script:Str['tab.report'] = @{ en = 'Report'; ar = 'التقرير' }
+$script:Str['rep.card'] = @{ en = 'The report'; ar = 'التقرير' }
+$script:Str['rep.cardLine'] = @{ en = 'One page with everything this program read: the devices and their drivers, the health of the disks, the battery and the memory, what it could not read and why. It opens in your browser and it is saved next to the program, so you can send it or keep it.'; ar = 'صفحة واحدة فيها كل اللي البرنامج قريه: الأجهزة ودرايفراتها، وصحة الأقراص والبطارية والرام، واللي مقدرش يقراه وليه. بتفتح في المتصفح وبتتحفظ جنب البرنامج، فتقدر تبعتها أو تحتفظ بيها.' }
+$script:Str['rep.folder'] = @{ en = 'Open the folder'; ar = 'افتح الفولدر' }
+$script:Str['ui.failed'] = @{ en = 'This screen could not be drawn on this PC'; ar = 'الشاشة دي ماترسمتش على الكمبيوتر ده' }
+$script:Str['ui.failedHint'] = @{ en = 'The rest of the program still works, and the reason is in the log. You can open this screen in its own window, or try drawing it again.'; ar = 'باقي البرنامج شغال عادي، والسبب مكتوب في اللوج. تقدر تفتح الشاشة دي في نافذة لوحدها، أو تجرب ترسمها تاني.' }
+$script:Str['ui.openWindow'] = @{ en = 'Open it in its own window'; ar = 'افتحها في نافذة لوحدها' }
+$script:Str['ui.retry'] = @{ en = 'Draw it again'; ar = 'ارسمها تاني' }
+$script:Str['frz.groupEpisodes'] = @{ en = 'Each stop, and what was recorded'; ar = 'كل قفلة واللي اتسجل معاها' }
+$script:Str['frz.rowWhat'] = @{ en = 'The log line'; ar = 'سطر اللوج' }
+$script:Str['frz.rowPower'] = @{ en = 'Power at the stop'; ar = 'الكهربا وقت القفلة' }
+$script:Str['frz.rowCause'] = @{ en = 'What happened'; ar = 'اللي حصل' }
+$script:Str['wu.statusTitle'] = @{ en = 'What Windows Update itself recorded'; ar = 'اللي Windows Update نفسه سجله' }
+$script:Str['wu.status.ok'] = @{ en = 'The last successful check was {0}, with no failures in the last 14 days.'; ar = 'آخر فحص نجح كان {0}، ومفيش فشل في آخر 14 يوم.' }
+$script:Str['wu.status.warn'] = @{ en = '{0} failed attempts in the last 14 days. The last successful check was {1}.'; ar = '{0} محاولة فشلت في آخر 14 يوم. آخر فحص نجح كان {1}.' }
+$script:Str['wu.status.none'] = @{ en = 'Windows Update has not recorded a check on this PC, so there is nothing to say about it.'; ar = 'Windows Update مسجلش أي فحص على الكمبيوتر ده، فمفيش حاجة تتقال عنه.' }
+$script:Str['wu.ageToday'] = @{ en = 'today'; ar = 'النهاردة' }
+$script:Str['wu.ageYesterday'] = @{ en = 'yesterday'; ar = 'امبارح' }
+$script:Str['wu.ageDays'] = @{ en = '{0} days ago'; ar = 'من {0} يوم' }
+$script:Str['wu.ageUnknown'] = @{ en = 'not recorded'; ar = 'مش مسجل' }
+$script:Str['rep.wuFails'] = @{ en = '{0} failed attempts in 14 days'; ar = '{0} محاولة فشلت في 14 يوم' }
+$script:Str['wu.factName'] = @{ en = 'Windows Update: last successful check'; ar = 'Windows Update: آخر فحص نجح' }
+$script:Str['wu.factMeaning'] = @{ en = 'The last time Windows Update finished a check with nothing wrong. A stopped update service is not a fault: on Windows 10 and 11 these services start when they are needed and sit stopped the rest of the time.'; ar = 'آخر مرة Windows Update خلّص فحص من غير مشكلة. الخدمة واقفة مش عيب: في ويندوز 10 و11 الخدمات دي بتقوم لما تحتاجها وبتقعد واقفة باقي الوقت.' }
+$script:Str['btn.installN'] = @{ en = 'Install selected ({0})'; ar = 'ثبّت المختار ({0})' }
+$script:Str['dev.whyUpdate'] = @{ en = 'Update available'; ar = 'فيه تحديث متاح' }
+
+$script:Str['rep.makeNew'] = @{ en = 'Make a new report'; ar = 'اعمل تقرير جديد' }
+$script:Str['rep.privacy'] = @{ en = 'This report is built from what Windows reports about this PC. It contains no files, no passwords and no personal documents. To keep it or send it, print it or save it as PDF from your browser.'; ar = 'التقرير ده مبني على اللي ويندوز بيقوله عن الكمبيوتر. مفيش فيه ملفات ولا باسوردات ولا مستندات شخصية. علشان تحتفظ بيه أو تبعته، اطبعه أو احفظه PDF من المتصفح.' }
+$script:Str['cd.hoursMonths'] = @{ en = '{0} hours of use, about {1} months'; ar = '{0} ساعة استخدام، يعني حوالي {1} شهر' }
+
+
+
 
 $script:Str['cd.uptime'] = @{ en = 'Running for'; ar = 'شغال من' }
 $script:Str['cd.uptimeDays'] = @{ en = '{0} days'; ar = '{0} يوم' }
@@ -877,12 +912,12 @@ $script:Str['pol.order.1'] = @{ en = '1 = always install the best driver from Wi
 $script:Str['pol.order.2'] = @{ en = '2 = install from Windows Update only if the driver is not found on the PC.'; ar = '2 = يثبّت من Windows Update بس لو الدرايفر مش موجود على الكمبيوتر.' }
 $script:Str['pol.order.4'] = @{ en = '4 = device installation settings set to No: Windows Update will not offer drivers.'; ar = '4 = إعدادات تثبيت الأجهزة على "لأ": Windows Update مش هيعرض درايفرات.' }
 $script:Str['pol.order.other'] = @{ en = 'value {0}'; ar = 'القيمة {0}' }
-$script:Str['pol.svc'] = @{ en = 'Windows Update service state at the time of the run.'; ar = 'حالة خدمة Windows Update وقت الجولة.' }
+$script:Str['pol.svc'] = @{ en = 'The update service as it was when this run read it. Stopped is normal here: these services start when they are needed and sit stopped the rest of the time, so this is a fact, not a fault.'; ar = 'الخدمة زي ما كانت وقت ما الجولة قريت. الوقوف عادي هنا: الخدمات دي بتقوم لما تحتاجها وبتقعد واقفة باقي الوقت، فالده حقيقة مش عيب.' }
 $script:Str['pol.svcUnknown'] = @{ en = 'Could not read the service state.'; ar = 'مقدرتش أقرا حالة الخدمة.' }
 $script:Str['pol.notSet'] = @{ en = '(not set)'; ar = '(مش متظبط)' }
 
 # ---- report strings ----
-$script:Str['rep.title'] = @{ en = 'PC Care report'; ar = 'تقرير أداة الدرايفر' }
+$script:Str['rep.title'] = @{ en = 'PC Care report'; ar = 'تقرير PC Care' }
 $script:Str['mode.scan'] = @{ en = 'Scan'; ar = 'فحص' }
 $script:Str['mode.install'] = @{ en = 'Install'; ar = 'تثبيت' }
 $script:Str['mode.backup'] = @{ en = 'Backup'; ar = 'نسخة احتياطية' }
@@ -3421,6 +3456,12 @@ function Get-DriverPolicyFacts {
     try {
         $svc = Get-Service -Name 'wuauserv' -ErrorAction Stop
         $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = [string]$svc.Status; Meaning = (T 'pol.svc') })
+        try {
+            $wuM = Get-WuHealth
+            $wuVal = (Get-WuAgeText -AgeDays ([int]$wuM.ageDays))
+            if ([string]$wuM.level -ne 'none') { $wuVal = $wuVal + '  ·  ' + (T-Fmt 'rep.wuFails' @([string]$wuM.failures)) }
+            $null = $facts.Add([pscustomobject]@{ Name = (T 'wu.factName'); Value = $wuVal; Meaning = (T 'wu.factMeaning') })
+        } catch { }
     } catch {
         $null = $facts.Add([pscustomobject]@{ Name = 'Service wuauserv (Windows Update)'; Value = (T 'rep.unknown'); Meaning = (T 'pol.svcUnknown') })
     }
@@ -4446,6 +4487,61 @@ function Get-HealthErrors {
     return $rec
 }
 
+function Get-WuHealthModel {
+    # What Windows Update itself recorded. The service state is deliberately not
+    # part of this: on Windows 10 and 11 the update services are Manual or
+    # Trigger Start and sit stopped on a healthy machine, so a stopped service
+    # says nothing about anything.
+    param($LastSuccess, [int]$Failures = 0, [int]$Days = 14, $Now = $null)
+    if ($null -eq $Now) { $Now = Get-Date }
+    $ageDays = -1
+    if ($null -ne $LastSuccess) {
+        try { $ageDays = [int][math]::Floor(($Now - [datetime]$LastSuccess).TotalDays) } catch { $ageDays = -1 }
+        if ($ageDays -lt 0) { $ageDays = 0 }
+    }
+    $level = 'none'
+    if ($ageDays -ge 0 -or $Failures -gt 0) {
+        $level = 'ok'
+        if ($Failures -ge 3) { $level = 'warn' }
+        elseif ($ageDays -gt 30) { $level = 'warn' }
+    }
+    return @{ level = $level; ageDays = $ageDays; failures = $Failures; days = $Days }
+}
+
+function Get-WuAgeText {
+    param([int]$AgeDays)
+    if ($AgeDays -lt 0) { return (T 'wu.ageUnknown') }
+    if ($AgeDays -eq 0) { return (T 'wu.ageToday') }
+    if ($AgeDays -eq 1) { return (T 'wu.ageYesterday') }
+    return (T-Fmt 'wu.ageDays' @([string]$AgeDays))
+}
+
+function Get-WuHealth {
+    $last = $null
+    $fails = 0
+    try {
+        $k = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\Results\Detect'
+        $v = (Get-ItemProperty -Path $k -Name 'LastSuccessTime' -ErrorAction Stop).LastSuccessTime
+        if ($v) { $last = [datetime]$v }
+    } catch { $last = $null }
+    try {
+        $since = (Get-Date).AddDays(-14)
+        $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WindowsUpdateClient/Operational'; StartTime = $since; Level = 2 } -ErrorAction Stop -MaxEvents 40
+        if ($null -ne $ev) { $fails = @($ev).Count }
+    } catch { $fails = 0 }
+    return (Get-WuHealthModel -LastSuccess $last -Failures $fails -Days 14)
+}
+
+function Get-WuHealthText {
+    param($Model)
+    if ($null -eq $Model) { return (T 'wu.status.none') }
+    if ([string]$Model.level -eq 'none') { return (T 'wu.status.none') }
+    if ([string]$Model.level -eq 'warn') {
+        return (T-Fmt 'wu.status.warn' @([string]$Model.failures, (Get-WuAgeText -AgeDays ([int]$Model.ageDays))))
+    }
+    return (T-Fmt 'wu.status.ok' @((Get-WuAgeText -AgeDays ([int]$Model.ageDays))))
+}
+
 function Get-HealthSystem {
     # Three things a person cannot easily see for themselves: how long the
     # kernel has really been up, whether real-time protection is on, and
@@ -5150,6 +5246,11 @@ function Get-HealthModel {
                     $yrs = 0.0
                     try { $yrs = [math]::Round($hrs / 8766.0, 1) } catch { $yrs = 0 }
                     $val = (T-Fmt 'cd.hoursUse' @($val, [string]$yrs))
+                } elseif ($hrs -ge 720) {
+                    $mos = 1
+                    try { $mos = [int][math]::Round($hrs / 720.0, 0) } catch { $mos = 1 }
+                    if ($mos -lt 1) { $mos = 1 }
+                    $val = (T-Fmt 'cd.hoursMonths' @($val, [string]$mos))
                 } elseif ($hrs -gt 0) {
                     $val = (T-Fmt 'cd.hoursOne' @($val))
                 }
@@ -5301,6 +5402,8 @@ function Get-HealthModel {
     $frzMetrics = New-Object System.Collections.ArrayList
     $frzLines = New-Object System.Collections.ArrayList
     $frzDetails = New-Object System.Collections.ArrayList
+    $frzGroups = New-Object System.Collections.ArrayList
+    $frzRows = New-Object System.Collections.ArrayList
     $fr = $F
     if ($null -eq $fr) { try { $fr = $H.freezes } catch { $fr = $null } }
     if ($null -ne $fr) {
@@ -5326,9 +5429,11 @@ function Get-HealthModel {
                     try { $bm = Get-BugCheckMeaning ([int64]$ep.bugcheck) } catch { $bm = '' }
                     if ($bm) { $causeLine = $causeLine + ' ' + $bm }
                 }
-                $null = $frzDetails.Add($when + '  ' + $causeLine)
-                # the event list is Latin and numbers: its own line, read left to right
-                if ([string]$ep.what) { $null = $frzDetails.Add('    ' + (Format-BidiWhole ([string]$ep.what))) }
+                # every episode has the same shape: when, what happened, and then
+                # only the facts that exist for this one
+                $null = $frzRows.Add(@{ label = $when; value = $causeLine })
+                # the event list is Latin and numbers: its own row, read left to right
+                if ([string]$ep.what) { $null = $frzRows.Add(@{ label = (T 'frz.rowWhat'); value = (Format-BidiWhole ([string]$ep.what)) }) }
                 if ([string]$ep.cause -eq 'unexpected' -or [string]$ep.cause -eq 'power') {
                     $epPw = $null
                     try { $epPw = Get-PowerAtStop -Usage $H.battery.usage -Time $ep.time } catch { $epPw = $null }
@@ -5340,9 +5445,9 @@ function Get-HealthModel {
                             }
                         } catch { $epPct = -1 }
                         if (-not [bool]$epPw.ac -and $epPct -ge 0) {
-                            $null = $frzDetails.Add('    ' + (Format-BidiWhole (T-Fmt 'frz.offBatteryDetail' @($when, [string]$epPct))))
+                            $null = $frzRows.Add(@{ label = (T 'frz.rowPower'); value = (Format-BidiWhole (T-Fmt 'frz.offBatteryDetail' @($when, [string]$epPct))) })
                         } elseif ([bool]$epPw.ac) {
-                            $null = $frzDetails.Add('    ' + (Format-BidiWhole (T-Fmt 'frz.offAcDetail' @($when))))
+                            $null = $frzRows.Add(@{ label = (T 'frz.rowPower'); value = (Format-BidiWhole (T-Fmt 'frz.offAcDetail' @($when))) })
                         }
                     }
                 }
@@ -5384,6 +5489,9 @@ function Get-HealthModel {
                 if (Test-ArabicMode) { $lastFmt = 'dd/MM' }
                 try { $null = $frzMetrics.Add((New-Metric -Value (([datetime]$eps[$n - 1].time).ToString($lastFmt)) -Unit '' -Label (T 'cd.lastStop'))) } catch { }
             }
+        }
+        if ($frzRows.Count -gt 0) {
+            $null = $frzGroups.Add(@{ title = (T 'frz.groupEpisodes'); rows = @($frzRows) })
         }
         $null = $frzDetails.Add((T 'cd.detailsSource') -f (T 'cd.srcLog'))
     }
@@ -5523,7 +5631,7 @@ function Get-HealthModel {
     $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg' -Groups $battGroups -Technical $battTechnical))
     $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory' -Groups $memGroups -Technical $memTechnical))
     $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem' -Action $pcAction))
-    $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
+    $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log' -Groups $frzGroups))
     $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log' -Technical $errTechnical))
     $mntAction = $null
     if ([string]$mntLevel -eq 'none') { $mntAction = @{ key = 'maintenance'; label = (T 'act.maint'); why = (T 'act.maintWhy') } }
@@ -5642,26 +5750,28 @@ function Add-HealthCardsHtml {
 
         # the action lives in the tool; here it is named, not offered as a button that cannot be pressed
         $cardAction = $null
-        try { $cardAction = $card.action } catch { $cardAction = $null }
-        if ($null -ne $cardAction -and [string]$cardAction.label) {
-            $null = $Lines.Add('<div class="act">' + (Html-Text (T-Fmt 'act.inTool' @([string]$cardAction.label))) + '</div>')
+        try { $cardAction = $card['action'] } catch { $cardAction = $null }
+        if ($null -ne $cardAction -and [string]$cardAction['label']) {
+            $null = $Lines.Add('<div class="act">' + (Html-Text (T-Fmt 'act.inTool' @([string]$cardAction['label']))) + '</div>')
         }
 
         $details = @($card.details)
         $groups = $null
-        try { $groups = $card.groups } catch { $groups = $null }
+        try { $groups = $card['groups'] } catch { $groups = $null }
         $hasGroups = ($null -ne $groups -and @($groups).Count -gt 0)
         if ($hasGroups -or $details.Count -gt 0) {
             $null = $Lines.Add('<details open><summary>' + (Html-Text (T 'vd.details')) + '</summary><div class="d">')
             if ($hasGroups) {
                 # one heading per source, one row per fact, the value on the right
                 foreach ($g in @($groups)) {
-                    $title = [string]$g.title
+                    if ($null -eq $g) { continue }
+                    $title = ''
+                    try { $title = [string]$g['title'] } catch { $title = '' }
                     if (-not $title) { continue }
                     $null = $Lines.Add('<div class="dgroup">' + (Html-Text $title) + '</div>')
-                    foreach ($r in @($g.rows)) {
+                    foreach ($r in @($g['rows'])) {
                         if ($null -eq $r) { continue }
-                        $null = $Lines.Add('<div class="drow"><span class="dl">' + (Html-Text ([string]$r.label)) + '</span><span class="dv">' + (Html-Text ([string]$r.value)) + '</span></div>')
+                        $null = $Lines.Add('<div class="drow"><span class="dl">' + (Html-Text ([string]$r['label'])) + '</span><span class="dv">' + (Html-Text ([string]$r['value'])) + '</span></div>')
                     }
                 }
             } else {
@@ -5812,6 +5922,7 @@ function Write-Reports {
     $null = $html.Add('<style>' + $css + '</style></head><body>')
 
     $null = $html.Add('<h1>' + (Html-Text (T 'rep.title')) + '</h1>')
+    $null = $html.Add('<div class="small">' + (Html-Text (T 'rep.privacy')) + '</div>')
     $modeWord = $mode
     if ($mode -eq 'Scan') { $modeWord = (T 'mode.scan') }
     if ($mode -eq 'Install') { $modeWord = (T 'mode.install') }
@@ -6653,15 +6764,123 @@ try {
 [System.Windows.Forms.Application]::EnableVisualStyles()
 try { [System.Windows.Forms.Application]::SetCompatibleTextRenderingDefault($false) } catch { }
 
+# ------------------------------------------------------------------ the shell
+# One window: a header, a tab strip, a body and a footer. Every screen lives
+# inside this frame. A screen that cannot be drawn shows a fallback in its own
+# tab and leaves the rest of the window working.
+$arUi = Test-ArabicMode
+$uiCol = @{
+    bg      = [System.Drawing.Color]::FromArgb(244, 246, 248)
+    surface = [System.Drawing.Color]::White
+    line    = [System.Drawing.Color]::FromArgb(229, 231, 235)
+    text    = [System.Drawing.Color]::FromArgb(17, 24, 39)
+    muted   = [System.Drawing.Color]::FromArgb(107, 114, 128)
+    blue    = [System.Drawing.Color]::FromArgb(37, 99, 235)
+    pillBg  = [System.Drawing.Color]::FromArgb(238, 242, 255)
+    pillFg  = [System.Drawing.Color]::FromArgb(55, 48, 163)
+}
+
+function New-UiRoundPath {
+    param([int]$W, [int]$H, [int]$R)
+    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $d = [int]($R * 2)
+    if ($d -lt 2) { $d = 2 }
+    $w = $W - 1
+    $h = $H - 1
+    if ($w -le ($d + 2)) { $d = [int][math]::Max(2, ($w - 2)) }
+    if ($h -le ($d + 2)) { $d = [int][math]::Max(2, ($h - 2)) }
+    $path.AddArc(0, 0, $d, $d, 180, 90)
+    $path.AddArc(($w - $d), 0, $d, $d, 270, 90)
+    $path.AddArc(($w - $d), ($h - $d), $d, $d, 0, 90)
+    $path.AddArc(0, ($h - $d), $d, $d, 90, 90)
+    $path.CloseFigure()
+    return $path
+}
+
+function New-UiCard {
+    param([string]$Title, [int]$X, [int]$Y, [int]$W, [int]$H, [string]$Note = '')
+    $c = New-Object System.Windows.Forms.Panel
+    $c.Location = New-Object System.Drawing.Point($X, $Y)
+    $c.Size = New-Object System.Drawing.Size($W, $H)
+    $c.BackColor = [System.Drawing.Color]::White
+    $c.Add_Paint({
+        param($s, $e)
+        try {
+            $g = $e.Graphics
+            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+            $path = New-UiRoundPath -W $s.Width -H $s.Height -R 10
+            $br = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+            $g.FillPath($br, $path)
+            $pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(229, 231, 235), 1)
+            $g.DrawPath($pen, $path)
+            $br.Dispose()
+            $pen.Dispose()
+            $path.Dispose()
+        } catch { }
+    })
+    if ($Title) {
+        $t = New-Object System.Windows.Forms.Label
+        $t.Text = $Title
+        $t.Font = New-Object System.Drawing.Font('Segoe UI', 10, [System.Drawing.FontStyle]::Bold)
+        $t.ForeColor = [System.Drawing.Color]::FromArgb(17, 24, 39)
+        $t.AutoSize = $false
+        $t.Location = New-Object System.Drawing.Point(16, 12)
+        $t.Size = New-Object System.Drawing.Size(($W - 32), 22)
+        $t.TextAlign = 'MiddleLeft'
+        if ($arUi) { $t.TextAlign = 'MiddleRight' }
+        $c.Controls.Add($t)
+    }
+    if ($Note) {
+        $n = New-Object System.Windows.Forms.Label
+        $n.Text = $Note
+        $n.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+        $n.ForeColor = [System.Drawing.Color]::FromArgb(107, 114, 128)
+        $n.AutoSize = $false
+        $n.Location = New-Object System.Drawing.Point(16, 12)
+        $n.Size = New-Object System.Drawing.Size(($W - 32), 22)
+        $n.TextAlign = 'MiddleRight'
+        if ($arUi) { $n.TextAlign = 'MiddleLeft' }
+        $c.Controls.Add($n)
+    }
+    return $c
+}
+
+function New-UiButton {
+    param([string]$Text, [int]$X, [int]$Y, [int]$W, [int]$H, [switch]$Primary, [switch]$Quiet)
+    $b = New-Object System.Windows.Forms.Button
+    $b.Text = $Text
+    $b.Location = New-Object System.Drawing.Point($X, $Y)
+    $b.Size = New-Object System.Drawing.Size($W, $H)
+    $b.FlatStyle = 'Flat'
+    $b.FlatAppearance.BorderSize = 1
+    $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(215, 219, 224)
+    $b.BackColor = [System.Drawing.Color]::White
+    $b.ForeColor = [System.Drawing.Color]::FromArgb(17, 24, 39)
+    $b.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    if ($Primary) {
+        $b.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+        $b.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+        $b.ForeColor = [System.Drawing.Color]::White
+        $b.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+    }
+    if ($Quiet) {
+        $b.FlatAppearance.BorderSize = 0
+        $b.BackColor = [System.Drawing.Color]::White
+        $b.ForeColor = [System.Drawing.Color]::FromArgb(75, 85, 99)
+    }
+    $b.Cursor = 'Hand'
+    return $b
+}
+
 $form = New-Object System.Windows.Forms.Form
 $form.Text = 'PC Care'
-$form.ClientSize = New-Object System.Drawing.Size(966, 726)
+$form.ClientSize = New-Object System.Drawing.Size(980, 720)
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedSingle'
 $form.MaximizeBox = $false
 $form.ShowInTaskbar = $true
 $form.WindowState = 'Normal'
-$form.BackColor = [System.Drawing.Color]::FromArgb(243, 245, 248)
+$form.BackColor = $uiCol.bg
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 
 $iconPath = Get-AppIconPath
@@ -6674,95 +6893,170 @@ if ($iconPath) {
     }
 }
 
+# ---- header: name, what this is, which machine, which build
 $header = New-Object System.Windows.Forms.Panel
 $header.Location = New-Object System.Drawing.Point(0, 0)
-$header.Size = New-Object System.Drawing.Size(966, 76)
-$header.BackColor = [System.Drawing.Color]::FromArgb(15, 23, 42)
+$header.Size = New-Object System.Drawing.Size(980, 64)
+$header.BackColor = [System.Drawing.Color]::White
 $form.Controls.Add($header)
 
-$accent = New-Object System.Windows.Forms.Panel
-$accent.Location = New-Object System.Drawing.Point(0, 76)
-$accent.Size = New-Object System.Drawing.Size(966, 3)
-$accent.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
-$form.Controls.Add($accent)
+$headerLine = New-Object System.Windows.Forms.Panel
+$headerLine.Location = New-Object System.Drawing.Point(0, 63)
+$headerLine.Size = New-Object System.Drawing.Size(980, 1)
+$headerLine.BackColor = $uiCol.line
+$form.Controls.Add($headerLine)
 
-$picLogo = New-Object System.Windows.Forms.PictureBox
-$picLogo.Location = New-Object System.Drawing.Point(16, 19)
-$picLogo.Size = New-Object System.Drawing.Size(40, 40)
-$picLogo.SizeMode = 'Zoom'
-$picLogo.BackColor = [System.Drawing.Color]::Transparent
-if ($iconPath) {
-    try { $picLogo.Image = [System.Drawing.Image]::FromFile($iconPath) } catch { }
-} elseif ($form.Icon) {
-    try { $picLogo.Image = $form.Icon.ToBitmap() } catch { }
-}
-$header.Controls.Add($picLogo)
+$logo = New-Object System.Windows.Forms.Panel
+$logo.Location = New-Object System.Drawing.Point(20, 15)
+$logo.Size = New-Object System.Drawing.Size(34, 34)
+$logo.BackColor = [System.Drawing.Color]::White
+$logo.Add_Paint({
+    param($s, $e)
+    try {
+        $g = $e.Graphics
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+        $path = New-UiRoundPath -W $s.Width -H $s.Height -R 9
+        $br = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(37, 99, 235))
+        $g.FillPath($br, $path)
+        $br.Dispose()
+        $path.Dispose()
+        $f = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
+        $tb = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::White)
+        $sf = New-Object System.Drawing.StringFormat
+        $sf.Alignment = 'Center'
+        $sf.LineAlignment = 'Center'
+        $g.DrawString('PC', $f, $tb, (New-Object System.Drawing.RectangleF(0, 0, $s.Width, $s.Height)), $sf)
+        $f.Dispose(); $tb.Dispose(); $sf.Dispose()
+    } catch { }
+})
+$header.Controls.Add($logo)
 
 $lblTitle = New-Object System.Windows.Forms.Label
 $lblTitle.Text = 'PC Care'
-$lblTitle.ForeColor = [System.Drawing.Color]::White
-$lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 15, [System.Drawing.FontStyle]::Bold)
-$lblTitle.Location = New-Object System.Drawing.Point(68, 14)
+$lblTitle.ForeColor = $uiCol.text
+$lblTitle.Font = New-Object System.Drawing.Font('Segoe UI', 13, [System.Drawing.FontStyle]::Bold)
+$lblTitle.Location = New-Object System.Drawing.Point(64, 10)
 $lblTitle.AutoSize = $true
 $header.Controls.Add($lblTitle)
 
 $lblSub = New-Object System.Windows.Forms.Label
 $lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion))
-$lblSub.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
-$lblSub.Location = New-Object System.Drawing.Point(70, 45)
+$lblSub.ForeColor = $uiCol.muted
+$lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblSub.Location = New-Object System.Drawing.Point(65, 34)
 $lblSub.AutoSize = $true
 $header.Controls.Add($lblSub)
 
 $lblMachine = New-Object System.Windows.Forms.Label
 $lblMachine.Text = ''
-$lblMachine.ForeColor = [System.Drawing.Color]::FromArgb(203, 213, 225)
-$lblMachine.TextAlign = 'MiddleRight'
-$lblMachine.Location = New-Object System.Drawing.Point(596, 27)
-$lblMachine.Size = New-Object System.Drawing.Size(350, 24)
+$lblMachine.ForeColor = $uiCol.pillFg
+$lblMachine.BackColor = $uiCol.pillBg
+$lblMachine.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblMachine.TextAlign = 'MiddleCenter'
+$lblMachine.Location = New-Object System.Drawing.Point(700, 20)
+$lblMachine.Size = New-Object System.Drawing.Size(260, 24)
 $header.Controls.Add($lblMachine)
 
-$lblStatus = New-Object System.Windows.Forms.Label
-$lblStatus.Text = (T 'status.starting')
-$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-$lblStatus.Location = New-Object System.Drawing.Point(18, 90)
-$lblStatus.Size = New-Object System.Drawing.Size(600, 20)
-$form.Controls.Add($lblStatus)
+$lblUpdate = New-Object System.Windows.Forms.Label
+$lblUpdate.Text = ''
+$lblUpdate.ForeColor = [System.Drawing.Color]::FromArgb(15, 122, 62)
+$lblUpdate.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblUpdate.Location = New-Object System.Drawing.Point(360, 34)
+$lblUpdate.Size = New-Object System.Drawing.Size(300, 18)
+$lblUpdate.TextAlign = 'MiddleRight'
+$lblUpdate.Visible = $false
+$header.Controls.Add($lblUpdate)
 
-$bar = New-Object System.Windows.Forms.ProgressBar
-$bar.Location = New-Object System.Drawing.Point(626, 92)
-$bar.Size = New-Object System.Drawing.Size(110, 16)
-$bar.Style = 'Marquee'
-$bar.MarqueeAnimationSpeed = 25
-$bar.Visible = $false
-$form.Controls.Add($bar)
+$btnDownload = New-Object System.Windows.Forms.Button
+$btnDownload.Text = (T 'btn.download')
+$btnDownload.Location = New-Object System.Drawing.Point(360, 12)
+$btnDownload.Size = New-Object System.Drawing.Size(190, 24)
+$btnDownload.FlatStyle = 'Flat'
+$btnDownload.FlatAppearance.BorderSize = 0
+$btnDownload.BackColor = [System.Drawing.Color]::FromArgb(232, 245, 236)
+$btnDownload.ForeColor = [System.Drawing.Color]::FromArgb(15, 122, 62)
+$btnDownload.Visible = $false
+$header.Controls.Add($btnDownload)
 
-$btnScan = New-Object System.Windows.Forms.Button
-$btnScan.Text = (T 'btn.scan')
-$btnScan.Location = New-Object System.Drawing.Point(748, 88)
-$btnScan.Size = New-Object System.Drawing.Size(100, 28)
-$btnScan.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
-$btnScan.ForeColor = [System.Drawing.Color]::White
-$btnScan.FlatStyle = 'Flat'
-$btnScan.FlatAppearance.BorderSize = 0
-$form.Controls.Add($btnScan)
+# ---- the tab strip
+$tabStrip = New-Object System.Windows.Forms.Panel
+$tabStrip.Location = New-Object System.Drawing.Point(0, 64)
+$tabStrip.Size = New-Object System.Drawing.Size(980, 44)
+$tabStrip.BackColor = [System.Drawing.Color]::White
+$form.Controls.Add($tabStrip)
 
-$btnStop = New-Object System.Windows.Forms.Button
-$btnStop.Text = (T 'btn.stop')
-$btnStop.Location = New-Object System.Drawing.Point(858, 88)
-$btnStop.Size = New-Object System.Drawing.Size(90, 28)
-$btnStop.Enabled = $false
-$form.Controls.Add($btnStop)
+$tabLine = New-Object System.Windows.Forms.Panel
+$tabLine.Location = New-Object System.Drawing.Point(0, 107)
+$tabLine.Size = New-Object System.Drawing.Size(980, 1)
+$tabLine.BackColor = $uiCol.line
+$form.Controls.Add($tabLine)
 
-$grpUpdates = New-Object System.Windows.Forms.GroupBox
-$grpUpdates.Text = (T 'grp.updates')
-$grpUpdates.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-$grpUpdates.Location = New-Object System.Drawing.Point(16, 126)
-$grpUpdates.Size = New-Object System.Drawing.Size(934, 206)
-$form.Controls.Add($grpUpdates)
+$script:UiTabKeys = @('devices', 'health', 'maint', 'report')
+$script:UiTabText = @{
+    devices = (T 'tab.devices')
+    health  = (T 'tab.health')
+    maint   = (T 'tab.maint')
+    report  = (T 'tab.report')
+}
+$script:UiTabBtn = @{}
+$script:UiTabUnder = @{}
+$tabX = 12
+if ($arUi) { $tabX = 12 }
+$tabOrder = $script:UiTabKeys
+if ($arUi) { $tabOrder = @('report', 'maint', 'health', 'devices') }
+foreach ($tk in $tabOrder) {
+    $tb = New-Object System.Windows.Forms.Label
+    $tb.Text = $script:UiTabText[$tk]
+    $tb.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+    $tb.ForeColor = [System.Drawing.Color]::FromArgb(75, 85, 99)
+    $tb.TextAlign = 'MiddleCenter'
+    $tb.AutoSize = $false
+    $tb.Size = New-Object System.Drawing.Size(96, 42)
+    $tb.Location = New-Object System.Drawing.Point($tabX, 0)
+    $tb.Cursor = 'Hand'
+    $tb.Tag = $tk
+    $tabStrip.Controls.Add($tb)
+
+    $un = New-Object System.Windows.Forms.Panel
+    $un.Location = New-Object System.Drawing.Point($tabX, 41)
+    $un.Size = New-Object System.Drawing.Size(96, 2)
+    $un.BackColor = [System.Drawing.Color]::White
+    $tabStrip.Controls.Add($un)
+
+    $script:UiTabBtn[$tk] = $tb
+    $script:UiTabUnder[$tk] = $un
+    $tb.Add_Click({ param($sender, $e) try { Set-MainTab -Key ([string]$sender.Tag) } catch { } })
+    $tabX = $tabX + 100
+}
+
+# ---- the body: one panel per tab, only one visible
+$body = New-Object System.Windows.Forms.Panel
+$body.Location = New-Object System.Drawing.Point(0, 108)
+$body.Size = New-Object System.Drawing.Size(980, 556)
+$body.BackColor = $uiCol.bg
+$form.Controls.Add($body)
+
+$script:UiPanels = @{}
+foreach ($tk in $script:UiTabKeys) {
+    $pnl = New-Object System.Windows.Forms.Panel
+    $pnl.Location = New-Object System.Drawing.Point(16, 8)
+    $pnl.Size = New-Object System.Drawing.Size(948, 540)
+    $pnl.BackColor = $uiCol.bg
+    $pnl.Visible = $false
+    $body.Controls.Add($pnl)
+    $script:UiPanels[$tk] = $pnl
+}
+$script:UiBuilt = @{}
+
+# ---- devices: the two cards
+$tabDevices = $script:UiPanels['devices']
+
+$grpUpdates = New-UiCard -Title (T 'grp.updates').Trim() -X 0 -Y 0 -W 948 -H 200
+$tabDevices.Controls.Add($grpUpdates)
 
 $lvUpdates = New-Object System.Windows.Forms.ListView
-$lvUpdates.Location = New-Object System.Drawing.Point(14, 24)
-$lvUpdates.Size = New-Object System.Drawing.Size(906, 128)
+$lvUpdates.Location = New-Object System.Drawing.Point(16, 42)
+$lvUpdates.Size = New-Object System.Drawing.Size(916, 96)
 $lvUpdates.View = 'Details'
 $lvUpdates.CheckBoxes = $true
 $lvUpdates.FullRowSelect = $true
@@ -6770,54 +7064,41 @@ $lvUpdates.MultiSelect = $true
 $lvUpdates.GridLines = $false
 $lvUpdates.HideSelection = $false
 $lvUpdates.HeaderStyle = 'Nonclickable'
+$lvUpdates.BorderStyle = 'FixedSingle'
 $null = $lvUpdates.Columns.Add('', 30)
 $null = $lvUpdates.Columns.Add((T 'col.update'), 470)
 $null = $lvUpdates.Columns.Add((T 'col.version'), 90)
 $null = $lvUpdates.Columns.Add((T 'col.size'), 70)
-$null = $lvUpdates.Columns.Add((T 'col.deviceOnPc'), 236)
+$null = $lvUpdates.Columns.Add((T 'col.deviceOnPc'), 226)
 $grpUpdates.Controls.Add($lvUpdates)
 
-$btnInstall = New-Object System.Windows.Forms.Button
-$btnInstall.Text = (T 'btn.install')
-$btnInstall.Location = New-Object System.Drawing.Point(14, 160)
-$btnInstall.Size = New-Object System.Drawing.Size(160, 28)
-$btnInstall.Enabled = $false
-$btnInstall.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
-$btnInstall.ForeColor = [System.Drawing.Color]::White
-$btnInstall.FlatStyle = 'Flat'
-$btnInstall.FlatAppearance.BorderSize = 0
+$btnInstall = New-UiButton -Text (T 'btn.install') -X 16 -Y 148 -W 160 -H 30 -Primary
 $grpUpdates.Controls.Add($btnInstall)
 
-$btnAll = New-Object System.Windows.Forms.Button
-$btnAll.Text = (T 'btn.selectAll')
-$btnAll.Location = New-Object System.Drawing.Point(182, 160)
-$btnAll.Size = New-Object System.Drawing.Size(100, 28)
+$btnAll = New-UiButton -Text (T 'btn.selectAll') -X 184 -Y 148 -W 110 -H 30
 $btnAll.Enabled = $false
 $grpUpdates.Controls.Add($btnAll)
 
 $lblHint = New-Object System.Windows.Forms.Label
 $lblHint.Text = (T 'hint.nothingInstalled')
-$lblHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
-$lblHint.Location = New-Object System.Drawing.Point(292, 166)
+$lblHint.ForeColor = $uiCol.muted
+$lblHint.Location = New-Object System.Drawing.Point(304, 156)
 $lblHint.AutoSize = $true
 $grpUpdates.Controls.Add($lblHint)
 
-$grpDevices = New-Object System.Windows.Forms.GroupBox
-$grpDevices.Text = (T 'grp.devices')
-$grpDevices.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-$grpDevices.Location = New-Object System.Drawing.Point(16, 342)
-$grpDevices.Size = New-Object System.Drawing.Size(934, 300)
-$form.Controls.Add($grpDevices)
+$grpDevices = New-UiCard -Title (T 'grp.devices').Trim() -X 0 -Y 212 -W 948 -H 328
+$tabDevices.Controls.Add($grpDevices)
 
 $lblFilter = New-Object System.Windows.Forms.Label
 $lblFilter.Text = (T 'lbl.show')
-$lblFilter.Location = New-Object System.Drawing.Point(14, 24)
+$lblFilter.ForeColor = $uiCol.muted
+$lblFilter.Location = New-Object System.Drawing.Point(16, 44)
 $lblFilter.AutoSize = $true
 $grpDevices.Controls.Add($lblFilter)
 
 $cmbFilter = New-Object System.Windows.Forms.ComboBox
-$cmbFilter.Location = New-Object System.Drawing.Point(58, 20)
-$cmbFilter.Size = New-Object System.Drawing.Size(230, 22)
+$cmbFilter.Location = New-Object System.Drawing.Point(90, 40)
+$cmbFilter.Size = New-Object System.Drawing.Size(240, 24)
 $cmbFilter.DropDownStyle = 'DropDownList'
 $null = $cmbFilter.Items.Add((T 'filter.all'))
 $null = $cmbFilter.Items.Add((T 'filter.updates'))
@@ -6825,35 +7106,36 @@ $null = $cmbFilter.Items.Add((T 'filter.problems'))
 $cmbFilter.SelectedIndex = 0
 $grpDevices.Controls.Add($cmbFilter)
 
+$btnFixAll = New-UiButton -Text (T 'btn.fixAll') -X 348 -Y 40 -W 120 -H 26
+$grpDevices.Controls.Add($btnFixAll)
+
+$lblDevHint = New-Object System.Windows.Forms.Label
+$lblDevHint.Text = (T 'hint.rightClick')
+$lblDevHint.ForeColor = $uiCol.muted
+$lblDevHint.Location = New-Object System.Drawing.Point(478, 45)
+$lblDevHint.AutoSize = $true
+$grpDevices.Controls.Add($lblDevHint)
+
+$btnBackup = New-UiButton -Text (T 'btn.backup') -X 774 -Y 40 -W 158 -H 26
+$grpDevices.Controls.Add($btnBackup)
+
 $lvDevices = New-Object System.Windows.Forms.ListView
-$lvDevices.Location = New-Object System.Drawing.Point(14, 50)
-$lvDevices.Size = New-Object System.Drawing.Size(906, 236)
+$lvDevices.Location = New-Object System.Drawing.Point(16, 74)
+$lvDevices.Size = New-Object System.Drawing.Size(916, 194)
 $lvDevices.View = 'Details'
 $lvDevices.FullRowSelect = $true
 $lvDevices.GridLines = $false
 $lvDevices.MultiSelect = $false
 $lvDevices.HideSelection = $false
 $lvDevices.HeaderStyle = 'Nonclickable'
-$null = $lvDevices.Columns.Add((T 'col.device'), 300)
+$lvDevices.BorderStyle = 'FixedSingle'
+$null = $lvDevices.Columns.Add((T 'col.device'), 260)
 $null = $lvDevices.Columns.Add((T 'col.class'), 110)
-$null = $lvDevices.Columns.Add((T 'col.status'), 80)
+$null = $lvDevices.Columns.Add((T 'col.status'), 200)
 $null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
 $null = $lvDevices.Columns.Add((T 'col.date'), 90)
-$null = $lvDevices.Columns.Add((T 'col.provider'), 206)
+$null = $lvDevices.Columns.Add((T 'col.provider'), 146)
 $grpDevices.Controls.Add($lvDevices)
-
-$btnFixAll = New-Object System.Windows.Forms.Button
-$btnFixAll.Text = (T 'btn.fixAll')
-$btnFixAll.Location = New-Object System.Drawing.Point(300, 17)
-$btnFixAll.Size = New-Object System.Drawing.Size(110, 26)
-$grpDevices.Controls.Add($btnFixAll)
-
-$lblDevHint = New-Object System.Windows.Forms.Label
-$lblDevHint.Text = (T 'hint.rightClick')
-$lblDevHint.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
-$lblDevHint.Location = New-Object System.Drawing.Point(422, 22)
-$lblDevHint.AutoSize = $true
-$grpDevices.Controls.Add($lblDevHint)
 
 $menuDev = New-Object System.Windows.Forms.ContextMenuStrip
 $miFix = New-Object System.Windows.Forms.ToolStripMenuItem
@@ -6867,72 +7149,193 @@ $miCopy.Text = (T 'menu.copy')
 $null = $menuDev.Items.Add($miCopy)
 $lvDevices.ContextMenuStrip = $menuDev
 
-$btnBackup = New-Object System.Windows.Forms.Button
-$btnBackup.Text = (T 'btn.backup')
-$btnBackup.Location = New-Object System.Drawing.Point(738, 17)
-$btnBackup.Size = New-Object System.Drawing.Size(158, 26)
-$grpDevices.Controls.Add($btnBackup)
+# ---- report tab: one page, two ways to it
+$tabReport = $script:UiPanels['report']
+$repCard = New-UiCard -Title (T 'rep.card') -X 0 -Y 0 -W 948 -H 220
+$tabReport.Controls.Add($repCard)
+
+$lblRepLine = New-Object System.Windows.Forms.Label
+$lblRepLine.Text = (T 'rep.cardLine')
+$lblRepLine.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
+$lblRepLine.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$lblRepLine.Location = New-Object System.Drawing.Point(16, 44)
+$lblRepLine.Size = New-Object System.Drawing.Size(900, 40)
+$lblRepLine.TextAlign = 'TopLeft'
+if ($arUi) { $lblRepLine.TextAlign = 'TopRight' }
+$repCard.Controls.Add($lblRepLine)
+
+$lblRepPath = New-Object System.Windows.Forms.Label
+$lblRepPath.Text = ''
+$lblRepPath.ForeColor = $uiCol.muted
+$lblRepPath.Font = New-Object System.Drawing.Font('Consolas', 8)
+$lblRepPath.Location = New-Object System.Drawing.Point(16, 88)
+$lblRepPath.Size = New-Object System.Drawing.Size(900, 20)
+$repCard.Controls.Add($lblRepPath)
+
+$btnReport = New-UiButton -Text (T 'rep.makeNew') -X 16 -Y 124 -W 200 -H 32 -Primary
+$repCard.Controls.Add($btnReport)
+
+$btnFolder = New-UiButton -Text (T 'rep.folder') -X 226 -Y 124 -W 190 -H 32
+$repCard.Controls.Add($btnFolder)
+
+$btnClose = New-UiButton -Text (T 'btn.close') -X 426 -Y 124 -W 110 -H 32 -Quiet
+$repCard.Controls.Add($btnClose)
+
+# ---- footer: what the program is doing, and the buttons that go with it
+$footer = New-Object System.Windows.Forms.Panel
+$footer.Location = New-Object System.Drawing.Point(0, 664)
+$footer.Size = New-Object System.Drawing.Size(980, 56)
+$footer.BackColor = [System.Drawing.Color]::White
+$form.Controls.Add($footer)
+
+$footerLine = New-Object System.Windows.Forms.Panel
+$footerLine.Location = New-Object System.Drawing.Point(0, 0)
+$footerLine.Size = New-Object System.Drawing.Size(980, 1)
+$footerLine.BackColor = $uiCol.line
+$footer.Controls.Add($footerLine)
+
+$lblStatus = New-Object System.Windows.Forms.Label
+$lblStatus.Text = (T 'status.starting')
+$lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
+$lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$lblStatus.Location = New-Object System.Drawing.Point(20, 10)
+$lblStatus.Size = New-Object System.Drawing.Size(420, 18)
+$footer.Controls.Add($lblStatus)
 
 $lblSummary = New-Object System.Windows.Forms.Label
 $lblSummary.Text = ''
-$lblSummary.ForeColor = [System.Drawing.Color]::FromArgb(51, 65, 85)
-$lblSummary.Location = New-Object System.Drawing.Point(18, 658)
-$lblSummary.Size = New-Object System.Drawing.Size(278, 20)
-$form.Controls.Add($lblSummary)
+$lblSummary.ForeColor = $uiCol.muted
+$lblSummary.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblSummary.Location = New-Object System.Drawing.Point(20, 30)
+$lblSummary.Size = New-Object System.Drawing.Size(420, 18)
+$footer.Controls.Add($lblSummary)
 
-$btnLog = New-Object System.Windows.Forms.Button
-$btnLog.Text = (T 'btn.log')
-$btnLog.Location = New-Object System.Drawing.Point(520, 652)
-$btnLog.Size = New-Object System.Drawing.Size(90, 28)
-$form.Controls.Add($btnLog)
+$bar = New-Object System.Windows.Forms.ProgressBar
+$bar.Location = New-Object System.Drawing.Point(450, 20)
+$bar.Size = New-Object System.Drawing.Size(110, 16)
+$bar.Style = 'Marquee'
+$bar.MarqueeAnimationSpeed = 25
+$bar.Visible = $false
+$footer.Controls.Add($bar)
 
-$btnReport = New-Object System.Windows.Forms.Button
-$btnReport.Text = (T 'btn.report')
-$btnReport.Location = New-Object System.Drawing.Point(618, 652)
-$btnReport.Size = New-Object System.Drawing.Size(90, 28)
-$form.Controls.Add($btnReport)
+$btnLog = New-UiButton -Text (T 'btn.log') -X 578 -Y 13 -W 96 -H 30 -Quiet
+$footer.Controls.Add($btnLog)
 
-$btnClose = New-Object System.Windows.Forms.Button
-$btnClose.Text = (T 'btn.close')
-$btnClose.Location = New-Object System.Drawing.Point(716, 652)
-$btnClose.Size = New-Object System.Drawing.Size(80, 28)
-$form.Controls.Add($btnClose)
+$btnSettings = New-UiButton -Text (T 'btn.settings') -X 676 -Y 13 -W 96 -H 30 -Quiet
+$footer.Controls.Add($btnSettings)
 
-$btnMaint = New-Object System.Windows.Forms.Button
-$btnMaint.Text = (T 'mnt.title')
-$btnMaint.Location = New-Object System.Drawing.Point(412, 652)
-$btnMaint.Size = New-Object System.Drawing.Size(100, 28)
-$btnMaint.Add_Click({ try { Show-Maintenance } catch { } })
-$form.Controls.Add($btnMaint)
+$btnStop = New-UiButton -Text (T 'btn.stop') -X 774 -Y 13 -W 86 -H 30
+$btnStop.Enabled = $false
+$footer.Controls.Add($btnStop)
 
-$btnHealth = New-Object System.Windows.Forms.Button
-$btnHealth.Text = (T 'diag.title')
-$btnHealth.Location = New-Object System.Drawing.Point(304, 652)
-$btnHealth.Size = New-Object System.Drawing.Size(100, 28)
-$btnHealth.Add_Click({ try { Show-Health } catch { } })
-$form.Controls.Add($btnHealth)
+$btnScan = New-UiButton -Text (T 'btn.scan') -X 862 -Y 13 -W 98 -H 30 -Primary
+$footer.Controls.Add($btnScan)
 
-$btnSettings = New-Object System.Windows.Forms.Button
-$btnSettings.Text = (T 'btn.settings')
-$btnSettings.Location = New-Object System.Drawing.Point(804, 652)
-$btnSettings.Size = New-Object System.Drawing.Size(144, 28)
-$btnSettings.Add_Click({ try { Show-Settings } catch { } })
-$form.Controls.Add($btnSettings)
+# the two screens that own their own window keep those functions; the tabs open
+# them inside the body so the shell stays one window
+$script:UiEmbed = @{
+    health = { param($pnl) Show-Health -EmbedIn $pnl }
+    maint  = { param($pnl) Show-Maintenance -EmbedIn $pnl }
+}
+$script:UiTabIndex = 'devices'
 
-$lblUpdate = New-Object System.Windows.Forms.Label
-$lblUpdate.Text = ''
-$lblUpdate.ForeColor = [System.Drawing.Color]::FromArgb(22, 101, 52)
-$lblUpdate.Location = New-Object System.Drawing.Point(18, 694)
-$lblUpdate.Size = New-Object System.Drawing.Size(700, 20)
-$lblUpdate.Visible = $false
-$form.Controls.Add($lblUpdate)
+function Set-MainTab {
+    param([string]$Key)
+    if (-not $Key) { return }
+    if (-not $script:UiPanels.ContainsKey($Key)) { return }
+    $script:UiTabIndex = $Key
+    foreach ($k in $script:UiTabKeys) {
+        $on = ($k -eq $Key)
+        try {
+            if ($on) {
+                $script:UiTabBtn[$k].ForeColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+                $script:UiTabBtn[$k].Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+                $script:UiTabUnder[$k].BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+            } else {
+                $script:UiTabBtn[$k].ForeColor = [System.Drawing.Color]::FromArgb(75, 85, 99)
+                $script:UiTabBtn[$k].Font = New-Object System.Drawing.Font('Segoe UI', 9)
+                $script:UiTabUnder[$k].BackColor = [System.Drawing.Color]::White
+            }
+        } catch { }
+        try { $script:UiPanels[$k].Visible = $on } catch { }
+    }
+    # a screen is built the first time its tab is opened, and never again unless
+    # it failed; a failure shows a fallback in the tab, not a dead window
+    if ($script:UiEmbed.ContainsKey($Key)) {
+        if (-not $script:UiBuilt.ContainsKey($Key)) {
+            $script:UiBuilt[$Key] = $true
+            $pnl = $script:UiPanels[$Key]
+            try {
+                & $script:UiEmbed[$Key] $pnl
+            } catch {
+                Log-Line ('screen ' + $Key + ' could not be drawn: ' + $_.Exception.Message)
+                Show-UiFallback -Panel $pnl -Key $Key
+            }
+            if ($pnl.Controls.Count -eq 0) {
+                Log-Line ('screen ' + $Key + ' drew nothing')
+                Show-UiFallback -Panel $pnl -Key $Key
+            }
+        }
+    }
+}
 
-$btnDownload = New-Object System.Windows.Forms.Button
-$btnDownload.Text = (T 'btn.download')
-$btnDownload.Location = New-Object System.Drawing.Point(758, 688)
-$btnDownload.Size = New-Object System.Drawing.Size(190, 28)
-$btnDownload.Visible = $false
-$form.Controls.Add($btnDownload)
+function Show-UiFallback {
+    param($Panel, [string]$Key)
+    try {
+        $Panel.Controls.Clear()
+        $card = New-UiCard -Title (T 'ui.failed') -X 0 -Y 0 -W 948 -H 200
+        $Panel.Controls.Add($card)
+
+        $msg = New-Object System.Windows.Forms.Label
+        $msg.Text = (T 'ui.failedHint')
+        $msg.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
+        $msg.Location = New-Object System.Drawing.Point(16, 44)
+        $msg.Size = New-Object System.Drawing.Size(900, 40)
+        $card.Controls.Add($msg)
+
+        $b1 = New-UiButton -Text (T 'ui.openWindow') -X 16 -Y 96 -W 240 -H 32 -Primary
+        $b1.Tag = $Key
+        $b1.Add_Click({
+            param($sender, $e)
+            try {
+                $k = [string]$sender.Tag
+                if ($k -eq 'health') { Show-Health } elseif ($k -eq 'maint') { Show-Maintenance }
+            } catch { Show-Error (T 'ui.failed') $_ }
+        })
+        $card.Controls.Add($b1)
+
+        $b2 = New-UiButton -Text (T 'ui.retry') -X 266 -Y 96 -W 200 -H 32
+        $b2.Tag = $Key
+        $b2.Add_Click({
+            param($sender, $e)
+            try {
+                $k = [string]$sender.Tag
+                $script:UiBuilt.Remove($k)
+                Set-MainTab -Key $k
+            } catch { }
+        })
+        $card.Controls.Add($b2)
+
+        $b3 = New-UiButton -Text (T 'btn.log') -X 476 -Y 96 -W 120 -H 32 -Quiet
+        $b3.Add_Click({ try { if ($script:UiOpenLog) { & $script:UiOpenLog } } catch { } })
+        $card.Controls.Add($b3)
+    } catch { }
+}
+
+$btnSettings.Add_Click({ try { Show-Settings } catch { Show-Error (T 'ui.failed') $_ } })
+
+$btnFolder.Add_Click({
+    try {
+        $dir = [string]$S['OutDir']
+        if (-not $dir) { $dir = [System.IO.Path]::GetDirectoryName((Get-SelfPath)) }
+        Start-Process -FilePath 'explorer.exe' -ArgumentList ('"' + $dir + '"') | Out-Null
+    } catch { try { On-Report } catch { } }
+})
+
+$script:UiOpenLog = { try { Show-Log } catch { } }
+$script:UiBuilt['devices'] = $true
+$script:UiBuilt['report'] = $true
+Set-MainTab -Key 'devices'
 
 # ------------------------------------------------------------------ ui helpers
 
@@ -6942,7 +7345,14 @@ function Apply-Language {
     try { $lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion)) } catch { }
     try { $btnScan.Text = (T 'btn.scan') } catch { }
     try { $btnStop.Text = (T 'btn.stop') } catch { }
-    try { $grpUpdates.Text = (T 'grp.updates') } catch { }
+    try { $grpUpdates.Controls[0].Text = (T 'grp.updates').Trim() } catch { }
+    try { $script:UiTabText['devices'] = (T 'tab.devices') } catch { }
+    try { $script:UiTabText['health'] = (T 'tab.health') } catch { }
+    try { $script:UiTabText['maint'] = (T 'tab.maint') } catch { }
+    try { $script:UiTabText['report'] = (T 'tab.report') } catch { }
+    try {
+        foreach ($k in $script:UiTabKeys) { $script:UiTabBtn[$k].Text = [string]$script:UiTabText[$k] }
+    } catch { }
     try {
         $lvUpdates.Columns[1].Text = (T 'col.update')
         $lvUpdates.Columns[2].Text = (T 'col.version')
@@ -6957,7 +7367,7 @@ function Apply-Language {
         else { $btnAll.Text = (T 'btn.selectAll') }
     } catch { }
     try { $lblHint.Text = (T 'hint.nothingInstalled') } catch { }
-    try { $grpDevices.Text = (T 'grp.devices') } catch { }
+    try { $grpDevices.Controls[0].Text = (T 'grp.devices').Trim() } catch { }
     try { $lblFilter.Text = (T 'lbl.show') } catch { }
     try {
         $idx = $cmbFilter.SelectedIndex
@@ -6987,8 +7397,7 @@ function Apply-Language {
     try { $btnClose.Text = (T 'btn.close') } catch { }
     try { $btnSettings.Text = (T 'btn.settings') } catch { }
     try { $btnDownload.Text = (T 'btn.download') } catch { }
-    try { $btnHealth.Text = (T 'diag.title') } catch { }
-    try { $btnMaint.Text = (T 'mnt.title') } catch { }
+
     try {
         if ($S['Devices'].Count -gt 0) { Fill-DeviceList }
     } catch { }
@@ -7061,6 +7470,7 @@ function New-CardBitmap {
 }
 
 function Show-Health {
+    param([System.Windows.Forms.Control]$EmbedIn = $null)
     if ($S['Busy']) {
         try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
@@ -7345,15 +7755,92 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
         }
 
         $details = @($Card.details)
-        if ($details.Count -gt 0) {
-            $dl = New-Object System.Windows.Forms.Label
-            $dl.Text = ($details -join "`r`n")
-            $dl.Font = $fDetail
-            $dl.ForeColor = [System.Drawing.Color]::FromArgb(90, 100, 115)
-            $dl.AutoSize = $true
-            $dl.Dock = 'Top'
-            $dl.MaximumSize = New-Object System.Drawing.Size($inner, 0)
-            $dl.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+        $cardGroups = $null
+        try { $cardGroups = $Card['groups'] } catch { $cardGroups = $null }
+        $hasGroups = ($null -ne $cardGroups -and @($cardGroups).Count -gt 0)
+        if ($hasGroups -or $details.Count -gt 0) {
+            # grouped facts get a two column table, the value on the right, so a
+            # row reads the same in the window and in the report
+            $dl = $null
+            if ($hasGroups) {
+                try {
+                    $grid = New-Object System.Windows.Forms.TableLayoutPanel
+                    $grid.ColumnCount = 2
+                    $grid.AutoSize = $true
+                    $grid.AutoSizeMode = 'GrowAndShrink'
+                    $grid.Dock = 'Top'
+                    $grid.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+                    $grid.Width = $inner
+                    $grid.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+                    $null = $grid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 46)))
+                    $null = $grid.ColumnStyles.Add((New-Object System.Windows.Forms.ColumnStyle([System.Windows.Forms.SizeType]::Percent, 54)))
+
+                    foreach ($g in @($cardGroups)) {
+                        if ($null -eq $g) { continue }
+                        $gt = ''
+                        try { $gt = [string]$g['title'] } catch { $gt = '' }
+                        if (-not $gt) { continue }
+                        $gh = New-Object System.Windows.Forms.Label
+                        $gh.Text = $gt
+                        $gh.Font = New-Object System.Drawing.Font('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+                        $gh.ForeColor = [System.Drawing.Color]::FromArgb(52, 64, 84)
+                        $gh.AutoSize = $true
+                        $gh.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, (& $px 2))
+                        $grid.RowCount = $grid.RowCount + 1
+                        $null = $grid.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+                        $grid.Controls.Add($gh, 0, $grid.RowCount - 1)
+                        $grid.SetColumnSpan($gh, 2)
+
+                        foreach ($r in @($g['rows'])) {
+                            if ($null -eq $r) { continue }
+                            $lk = New-Object System.Windows.Forms.Label
+                            $lk.Text = [string]$r['label']
+                            $lk.Font = $fCap
+                            $lk.ForeColor = [System.Drawing.Color]::FromArgb(102, 112, 133)
+                            $lk.AutoSize = $true
+                            $lk.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 3), (& $px 10), (& $px 3))
+                            $lv2 = New-Object System.Windows.Forms.Label
+                            $lv2.Text = [string]$r['value']
+                            $lv2.Font = $fCap
+                            $lv2.ForeColor = [System.Drawing.Color]::FromArgb(16, 24, 40)
+                            $lv2.AutoSize = $true
+                            $lv2.MaximumSize = New-Object System.Drawing.Size([int]($inner * 0.54), 0)
+                            $lv2.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 3), 0, (& $px 3))
+                            $grid.RowCount = $grid.RowCount + 1
+                            $null = $grid.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+                            $grid.Controls.Add($lk, 0, $grid.RowCount - 1)
+                            $grid.Controls.Add($lv2, 1, $grid.RowCount - 1)
+                        }
+                    }
+
+                    if ($details.Count -gt 0) {
+                        $tail = New-Object System.Windows.Forms.Label
+                        $tail.Text = ($details -join "`r`n")
+                        $tail.Font = $fDetail
+                        $tail.ForeColor = [System.Drawing.Color]::FromArgb(90, 100, 115)
+                        $tail.AutoSize = $true
+                        $tail.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+                        $grid.RowCount = $grid.RowCount + 1
+                        $null = $grid.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+                        $grid.Controls.Add($tail, 0, $grid.RowCount - 1)
+                        $grid.SetColumnSpan($tail, 2)
+                    }
+                    $dl = $grid
+                } catch {
+                    Log-Line ('grouped details could not be drawn: ' + $_.Exception.Message)
+                    $dl = $null
+                }
+            }
+            if ($null -eq $dl) {
+                $dl = New-Object System.Windows.Forms.Label
+                $dl.Text = ($details -join "`r`n")
+                $dl.Font = $fDetail
+                $dl.ForeColor = [System.Drawing.Color]::FromArgb(90, 100, 115)
+                $dl.AutoSize = $true
+                $dl.Dock = 'Top'
+                $dl.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+                $dl.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+            }
             $dl.Visible = $true
 
             $tg = New-Object System.Windows.Forms.LinkLabel
@@ -7388,7 +7875,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
 
         # the card's own action, where the card is
         $act = $null
-        try { $act = $Card.action } catch { $act = $null }
+        try { $act = $Card['action'] } catch { $act = $null }
         if ($null -ne $act) {
             $rowA = New-Object System.Windows.Forms.FlowLayoutPanel
             $rowA.FlowDirection = 'LeftToRight'
@@ -7398,7 +7885,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $rowA.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 10), 0, (& $px 2))
 
             $ab = New-Object System.Windows.Forms.Button
-            $ab.Text = [string]$act.label
+            $ab.Text = [string]$act['label']
             $ab.AutoSize = $false
             $ab.Size = New-Object System.Drawing.Size((& $px 172), (& $px 32))
             $ab.FlatStyle = 'Flat'
@@ -7409,10 +7896,10 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $ab.Font = $fBody
             $ab.Cursor = 'Hand'
             $ab.Margin = New-Object System.Windows.Forms.Padding(0)
-            $ab.Tag = [string]$act.key
-            if ([string]$act.why) {
+            $ab.Tag = [string]$act['key']
+            if ([string]$act['why']) {
                 $tip = New-Object System.Windows.Forms.ToolTip
-                $tip.SetToolTip($ab, [string]$act.why)
+                $tip.SetToolTip($ab, [string]$act['why'])
             }
             $ab.Add_Click({
                 try { Invoke-HealthAction -Key ([string]$this.Tag) -Owner ($this.FindForm()) } catch { }
@@ -7659,13 +8146,39 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
     $hStack.Add_Resize({ try { & $hRelayout } catch { } })
 
     $hf.Add_Shown({ try { & $hRunCheck } catch { } })
+
+    if ($null -ne $EmbedIn) {
+        # drawn inside the shell: same screen, no second window
+        try {
+            $hf.TopLevel = $false
+            $hf.FormBorderStyle = 'None'
+            $hf.StartPosition = 'Manual'
+            $hf.ShowInTaskbar = $false
+            $hf.Dock = 'Fill'
+            $hf.Add_FormClosed({
+                try { $EmbedIn.Controls.Clear() } catch { }
+                try { $script:UiBuilt.Remove('health') } catch { }
+                try { Set-MainTab -Key 'devices' } catch { }
+            })
+            # one report entry point: the tab. the button here would be a second
+            try { $hReport.Visible = $false } catch { }
+            $EmbedIn.Controls.Add($hf)
+            $hf.Show()
+            return
+        } catch {
+            Log-Line ('health screen could not be drawn inside the window: ' + $_.Exception.Message)
+            try { $hf.Dispose() } catch { }
+            throw
+        }
+    }
+
     try { $null = $hf.ShowDialog($form) } catch { }
     try { $hf.Dispose() } catch { }
 }
 
 
 function Show-Maintenance {
-    param([switch]$PresetTemp)
+    param([switch]$PresetTemp, [System.Windows.Forms.Control]$EmbedIn = $null)
     $presetTemp = [bool]$PresetTemp
     if ($S['Busy']) {
         try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
@@ -7750,10 +8263,24 @@ function Show-Maintenance {
 
     $lWuNote = New-Object System.Windows.Forms.Label
     $lWuNote.Text = (T 'wu.note')
-    $lWuNote.Location = New-Object System.Drawing.Point(14, 20)
-    $lWuNote.Size = New-Object System.Drawing.Size(660, 48)
+    $lWuNote.Location = New-Object System.Drawing.Point(14, 18)
+    $lWuNote.Size = New-Object System.Drawing.Size(660, 32)
     $lWuNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
     $gWu.Controls.Add($lWuNote)
+
+    $lWuStatus = New-Object System.Windows.Forms.Label
+    $lWuStatus.Text = ''
+    $lWuStatus.Location = New-Object System.Drawing.Point(14, 52)
+    $lWuStatus.Size = New-Object System.Drawing.Size(660, 20)
+    $lWuStatus.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+    $lWuStatus.ForeColor = [System.Drawing.Color]::FromArgb(52, 64, 84)
+    try {
+        $wuModel = Get-WuHealth
+        $lWuStatus.Text = (Get-WuHealthText $wuModel)
+    } catch {
+        $lWuStatus.Text = (T 'wu.status.none')
+    }
+    $gWu.Controls.Add($lWuStatus)
 
     $bWuRepair = New-Object System.Windows.Forms.Button
     $bWuRepair.Text = (T 'wu.repair')
@@ -8096,6 +8623,29 @@ function Show-Maintenance {
 
     $mf.Add_FormClosing({ try { $script:MaintStop = $true } catch { } })
 
+    if ($null -ne $EmbedIn) {
+        try {
+            $mf.TopLevel = $false
+            $mf.FormBorderStyle = 'None'
+            $mf.StartPosition = 'Manual'
+            $mf.ShowInTaskbar = $false
+            $mf.Dock = 'Fill'
+            $mf.AutoScroll = $true
+            $mf.Add_FormClosed({
+                try { $EmbedIn.Controls.Clear() } catch { }
+                try { $script:UiBuilt.Remove('maint') } catch { }
+                try { Set-MainTab -Key 'devices' } catch { }
+            })
+            $EmbedIn.Controls.Add($mf)
+            $mf.Show()
+            return
+        } catch {
+            Log-Line ('maintenance screen could not be drawn inside the window: ' + $_.Exception.Message)
+            try { $mf.Dispose() } catch { }
+            throw
+        }
+    }
+
     try { $null = $mf.ShowDialog($form) } catch { }
     try { $mf.Dispose() } catch { }
 }
@@ -8232,12 +8782,17 @@ function Set-Ready {
 }
 
 function Update-InstallButton {
-    $any = $false
+    $n = 0
     foreach ($it in $lvUpdates.Items) {
-        if ($it.Checked) { $any = $true; break }
+        if ($it.Checked) { $n = $n + 1 }
     }
+    $any = ($n -gt 0)
     if ($S['Busy']) { $any = $false }
-    $btnInstall.Enabled = $any
+    try { $btnInstall.Enabled = $any } catch { }
+    try {
+        if ($n -gt 0) { $btnInstall.Text = (T-Fmt 'btn.installN' @([string]$n)) }
+        else { $btnInstall.Text = (T 'btn.install') }
+    } catch { }
 }
 
 function Show-Error {
@@ -8298,9 +8853,15 @@ function Fill-DeviceList {
         if (-not $show) { continue }
 
         $shown = $shown + 1
+        # a row that is flagged says why, on the row, in a few words
+        $statusCell = [string]$d.Status
+        $why = ''
+        try { $why = [string]$d.CodeText } catch { $why = '' }
+        if (-not $why -and $withUpdate.ContainsKey([string]$d.Name)) { $why = (T 'dev.whyUpdate') }
+        if ($why) { $statusCell = $why }
         $it = New-Object System.Windows.Forms.ListViewItem([string]$d.Name)
         $null = $it.SubItems.Add([string]$d.Class)
-        $null = $it.SubItems.Add([string]$d.Status)
+        $null = $it.SubItems.Add($statusCell)
         $null = $it.SubItems.Add([string]$d.Version)
         $null = $it.SubItems.Add([string]$d.Date)
         $null = $it.SubItems.Add([string]$d.Provider)
