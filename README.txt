@@ -1,4 +1,4 @@
-﻿PC Care 1.18
+﻿PC Care 1.18.1
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -11,7 +11,7 @@ The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
 
-What is new in 1.18
+What is new in 1.18.1
 - The program is called PC Care now. The window, the report, the readmes, the
   exe and the launcher all carry the new name; nothing on screen says the old one.
 - The drive numbers were wrong. Power-on hours, unsafe shutdowns and media
@@ -30,6 +30,10 @@ What is new in 1.18
   unless you press something. The maintenance tools are still there.
 - The tool updates itself: it downloads the new release, checks it against the
   release checksums.txt, and only then applies it.
+- The system errors card says what happened instead of which component wrote it
+down: "A Windows service did not start: 30 times, last ..." instead of a
+provider name and an event id. Those move to the technical record behind the
+copy button and into the log.
 
 What is new in 1.17
 - The tool now asks for administrator rights once, at start-up, before it reads

@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.18
+  PC Care 1.18.1
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.18'
+$ScriptVersion = '1.18.1'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -562,6 +562,16 @@ $script:Str['cd.battBad'] = @{ en = 'Less than 60% of the original capacity.'; a
 $script:Str['cd.memNote'] = @{ en = 'Reading the modules is not a memory test.'; ar = 'قراءة الشرائح مش اختبار للرام.' }
 $script:Str['cd.frzNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
 $script:Str['cd.errNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
+$script:Str['errp.dcom10'] = @{ en = 'A program asked Windows for something and it took too long'; ar = 'برنامج طلب حاجة من ويندوز وخد وقت أطول من اللازم' }
+$script:Str['errp.svc'] = @{ en = 'A Windows service did not start'; ar = 'خدمة في ويندوز ماشتغلتش' }
+$script:Str['errp.dcomPerm'] = @{ en = 'A program asked Windows for permission and did not get it'; ar = 'برنامج طلب صلاحية من ويندوز ومخدهاش' }
+$script:Str['errp.dcomStart'] = @{ en = 'A program tried to start a Windows component and it did not start'; ar = 'برنامج حاول يشغّل مكوّن في ويندوز وماشتغلش' }
+
+$script:Str['errp.log'] = @{ en = 'The event log itself reported a problem'; ar = 'لوج الأحداث نفسه بلّغ عن مشكلة' }
+$script:Str['errp.generic'] = @{ en = 'Windows recorded a problem'; ar = 'ويندوز سجّل مشكلة' }
+$script:Str['cd.errCountLine'] = @{ en = '{0} times, last {1}'; ar = '{0} مرة، آخرها {1}' }
+$script:Str['cd.errTop'] = @{ en = 'Most often: {0}.'; ar = 'أكتر حاجة: {0}.' }
+
 $script:Str['cd.topLine'] = @{ en = 'Most often: {0} {1}, {2} times.'; ar = 'أكتر حاجة متكررة: {0} {1}، {2} مرة.' }
 $script:Str['cd.maintNever'] = @{ en = 'System file check and cleanup have not been run.'; ar = 'فحص ملفات النظام والتنظيف ماتشغلوش.' }
 $script:Str['cd.detailsSource'] = @{ en = 'Source: {0}'; ar = 'المصدر: {0}' }
@@ -3430,6 +3440,20 @@ function Get-ErrorNote {
     return ''
 }
 
+function Get-ErrorPlain {
+    # What a record means, in words a person can act on. The provider and the
+    # id stay out of it: they belong in the log, not on the card.
+    param([string]$Source, [int]$Id)
+    if ($Id -eq 10010) { return (T 'errp.dcom10') }
+    if ($Id -eq 10016) { return (T 'errp.dcomPerm') }
+    if ($Id -eq 10005) { return (T 'errp.dcomStart') }
+    if ($Id -eq 7000 -or $Id -eq 7009 -or $Id -eq 7011 -or $Id -eq 7031 -or $Id -eq 7034 -or $Id -eq 7023) { return (T 'errp.svc') }
+    if ($Id -eq 22 -or $Id -eq 6008 -or $Id -eq 6005 -or $Id -eq 6006) { return (T 'errp.log') }
+    $note = Get-ErrorNote $Id
+    if ($note) { return $note }
+    return (T 'errp.generic')
+}
+
 function Get-HealthWord {
     param([string]$Word)
     if (-not $Word) { return (T 'rep.unknown') }
@@ -5370,9 +5394,10 @@ function Get-HealthModel {
         $null = $errMetrics.Add((New-Metric -Value ([string]$e.days) -Unit '' -Label (T 'cd.days')))
         $groups = $null
         try { $groups = $e.groups } catch { $groups = $null }
+        $errTechnical = New-Object System.Collections.ArrayList
         if ($null -ne $groups -and @($groups).Count -gt 0) {
             $top = @($groups)[0]
-            $null = $errLines.Add((T-Fmt 'cd.topLine' @([string]$top.source, [string]$top.id, [string]$top.count)))
+            $null = $errLines.Add((T-Fmt 'cd.errTop' @(Get-ErrorPlain -Source ([string]$top.source) -Id ([int]$top.id))))
             # a service that failed to start or a DCOM timeout is noise until it is not:
             # it gets "worth a look", never red, unless it is a storage or hardware record
             foreach ($g in @($groups)) {
@@ -5380,10 +5405,11 @@ function Get-HealthModel {
                 try { $gid = [int]$g.id } catch { $gid = 0 }
                 $when = ''
                 try { $when = ([datetime]$g.last).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
-                $line = (T-Fmt 'diag.errGroup' @([string]$g.source, [string]$g.id, [string]$g.count, $when))
-                $note = Get-ErrorNote $gid
-                if ($note) { $line = $line + '  ' + $note }
-                $null = $errDetails.Add($line)
+                # the face says what happened in plain words; the provider and
+                # the id are the diagnostic record, not the message
+                $plain = Get-ErrorPlain -Source ([string]$g.source) -Id $gid
+                $errTechnical += ([string]$g.source + ' ' + [string]$g.id + ' x' + [string]$g.count)
+                $null = $errDetails.Add($plain + ': ' + (T-Fmt 'cd.errCountLine' @([string]$g.count, $when)))
                 # the same rule the freeze card uses: a number alone never decides.
                 # a shutdown recorded here is already on the freezes card, so it
                 # must not turn this one red as well.
@@ -5482,7 +5508,7 @@ function Get-HealthModel {
     $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory' -Groups $memGroups -Technical $memTechnical))
     $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem'))
     $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
-    $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log'))
+    $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log' -Technical $errTechnical))
     $null = $cards.Add((New-HealthCard -Key 'maint' -Icon 'gear' -Title (T 'cd.maint') -Level $mntLevel -Chip (Get-HealthChip $mntLevel) -Metrics $mntMetrics -Lines $mntLines -Details $mntDetails -Source ''))
 
     # ---------------- the one line at the top
