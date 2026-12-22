@@ -1,4 +1,4 @@
-﻿PC Care 1.18.1
+﻿PC Care 1.18.2
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,20 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.18.2
+- The three cards that name a problem now carry the button that deals with it,
+  on the card itself. Low free space gives "Free up space", which opens the
+  maintenance window with the temporary folders already ticked; nothing is
+  deleted until you press the button in that window. Encryption off gives
+  "Open encryption setup", which opens the Windows page and stops there:
+  turning encryption on is your decision, because it locks the disk behind a
+  key you have to keep. The maintenance card, when it has no data yet, gives
+  "Run the check", which runs the same scan the maintenance window runs.
+- Shutdowns and service timeouts get no button, because there is nothing this
+  program could do about them and a button that does nothing would be a lie.
+- The This PC card now shows which version is running, so a screenshot answers
+  the question. The report carries the same line.
 
 What is new in 1.18.1
 - The program is called PC Care now. The window, the report, the readmes, the

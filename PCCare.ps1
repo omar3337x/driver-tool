@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.18.1
+  PC Care 1.18.2
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.18.1'
+$ScriptVersion = '1.18.2'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -522,6 +522,15 @@ $script:Str['cd.freeLow'] = @{ en = 'Only {0} GB is free on this drive. A full s
 $script:Str['cd.freeLowPct'] = @{ en = 'Only {0}% of this drive is free. A full system drive is the most common reason a PC feels slow.'; ar = '{0}% بس من القرص فاضي. القرص اللي بيمتلي هو أكتر سبب مخلي الكمبيوتر يبقى بطيء.' }
 $script:Str['cd.freeOk'] = @{ en = '{0} GB free of {1} GB.'; ar = '{0} جيجا فاضية من {1} جيجا.' }
 $script:Str['cd.pc'] = @{ en = 'This PC'; ar = 'الكمبيوتر ده' }
+$script:Str['act.free'] = @{ en = 'Free up space'; ar = 'فضّي مساحة' }
+$script:Str['act.freeWhy'] = @{ en = 'Opens Maintenance with the temporary folders already ticked. Nothing is deleted until you press the button there.'; ar = 'بيفتح الصيانة والفولدرات المؤقتة متعلّمة جاهزة. مفيش أي حاجة بتتمسح غير لما تدوس الزرار هناك.' }
+$script:Str['act.bitlocker'] = @{ en = 'Open encryption setup'; ar = 'افتح إعداد التشفير' }
+$script:Str['act.bitlockerWhy'] = @{ en = 'Opens the Windows page and stops there. Turning encryption on is your decision: it locks the disk behind a key you have to keep.'; ar = 'بيفتح صفحة ويندوز ويقف عند كده. تشغيل التشفير قرارك إنت: بيقفل القرص ورا مفتاح لازم تحتفظ بيه.' }
+$script:Str['act.maint'] = @{ en = 'Run the check'; ar = 'ابدأ الفحص' }
+$script:Str['act.maintWhy'] = @{ en = 'Runs the system file check, the disk check and the cleanup scan, and reports what they found.'; ar = 'بيشغّل فحص ملفات النظام وفحص القرص وفحص التنظيف، وبيقول لقى إيه.' }
+$script:Str['act.inTool'] = @{ en = 'In the tool: {0}'; ar = 'في الأداة: {0}' }
+$script:Str['cd.version'] = @{ en = 'Version'; ar = 'النسخة' }
+
 $script:Str['cd.uptime'] = @{ en = 'Running for'; ar = 'شغال من' }
 $script:Str['cd.uptimeDays'] = @{ en = '{0} days'; ar = '{0} يوم' }
 $script:Str['cd.uptimeHours'] = @{ en = '{0} hours'; ar = '{0} ساعة' }
@@ -5003,7 +5012,7 @@ function Format-TableCell {
 # A value that Windows did not report is "none", never a problem.
 # =====================================================================
 function New-HealthCard {
-    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source, $Groups = $null, $Technical = $null)
+    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source, $Groups = $null, $Technical = $null, $Action = $null)
     if ($null -eq $Metrics) { $Metrics = @() }
     if ($null -eq $Lines) { $Lines = @() }
     if ($null -eq $Details) { $Details = @() }
@@ -5020,7 +5029,7 @@ function New-HealthCard {
     return @{
         key = $Key; icon = $Icon; title = $Title; level = $Level; chip = $Chip
         metrics = $Metrics; lines = $Lines; details = $Details; source = $Source
-        groups = $Groups; technical = $Technical
+        groups = $Groups; technical = $Technical; action = $Action
     }
 }
 
@@ -5060,6 +5069,7 @@ function Get-HealthModel {
     $diskLevel = 'none'
     $diskChip = (T 'vd.chip.none')
     $diskMetrics = New-Object System.Collections.ArrayList
+    $diskAction = $null
     $diskLines = New-Object System.Collections.ArrayList
     $diskDetails = New-Object System.Collections.ArrayList
     $disks = $null
@@ -5082,9 +5092,11 @@ function Get-HealthModel {
             if ($freePct -ge 0 -and $freePct -lt 10) {
                 $null = $diskLines.Add((T-Fmt 'cd.freeLowPct' @([string]$freePct)))
                 if ($diskLevel -eq 'ok') { $diskLevel = 'warn' }
+                $diskAction = @{ key = 'freespace'; label = (T 'act.free'); why = (T 'act.freeWhy') }
             } elseif ([double]$freeGb -lt 10) {
                 $null = $diskLines.Add((T-Fmt 'cd.freeLow' @($freeGb)))
                 if ($diskLevel -eq 'ok') { $diskLevel = 'warn' }
+                $diskAction = @{ key = 'freespace'; label = (T 'act.free'); why = (T 'act.freeWhy') }
             }
         }
         $healthWord = Get-HealthWord ([string]$d.health)
@@ -5453,6 +5465,7 @@ function Get-HealthModel {
     $pcMetrics = New-Object System.Collections.ArrayList
     $pcLines = New-Object System.Collections.ArrayList
     $pcDetails = New-Object System.Collections.ArrayList
+    $pcAction = $null
     $pc = $null
     try { $pc = $H.system } catch { $pc = $null }
     if ($null -ne $pc) {
@@ -5492,9 +5505,12 @@ function Get-HealthModel {
             $pcLevel = 'warn'
         } elseif ($bl -eq $false) {
             $null = $pcLines.Add((T 'cd.secNoBL'))
+            $pcAction = @{ key = 'bitlocker'; label = (T 'act.bitlocker'); why = (T 'act.bitlockerWhy') }
         } elseif ($def -eq $true) {
             $null = $pcLines.Add((T 'cd.secOk'))
         }
+        # which build this is, so a screenshot answers the question
+        $null = $pcMetrics.Add((New-Metric -Value ([string]$ScriptVersion) -Unit '' -Label (T 'cd.version')))
         if ($null -ne $pc.bootTime) {
             $when = ''
             try { $when = ([datetime]$pc.bootTime).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
@@ -5503,13 +5519,15 @@ function Get-HealthModel {
     }
 
     # ---------------- the cards, in order
-    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl' -Groups $diskGroups -Technical $diskTechnical))
+    $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl' -Groups $diskGroups -Technical $diskTechnical -Action $diskAction))
     $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg' -Groups $battGroups -Technical $battTechnical))
     $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory' -Groups $memGroups -Technical $memTechnical))
-    $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem'))
+    $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem' -Action $pcAction))
     $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log'))
     $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log' -Technical $errTechnical))
-    $null = $cards.Add((New-HealthCard -Key 'maint' -Icon 'gear' -Title (T 'cd.maint') -Level $mntLevel -Chip (Get-HealthChip $mntLevel) -Metrics $mntMetrics -Lines $mntLines -Details $mntDetails -Source ''))
+    $mntAction = $null
+    if ([string]$mntLevel -eq 'none') { $mntAction = @{ key = 'maintenance'; label = (T 'act.maint'); why = (T 'act.maintWhy') } }
+    $null = $cards.Add((New-HealthCard -Key 'maint' -Icon 'gear' -Title (T 'cd.maint') -Level $mntLevel -Chip (Get-HealthChip $mntLevel) -Metrics $mntMetrics -Lines $mntLines -Details $mntDetails -Source '' -Action $mntAction))
 
     # ---------------- the one line at the top
     $counted = 0
@@ -5620,6 +5638,13 @@ function Add-HealthCardsHtml {
 
         foreach ($ln in @($card.lines)) {
             if ([string]$ln) { $null = $Lines.Add('<div class="line">' + (Html-Text ([string]$ln)) + '</div>') }
+        }
+
+        # the action lives in the tool; here it is named, not offered as a button that cannot be pressed
+        $cardAction = $null
+        try { $cardAction = $card.action } catch { $cardAction = $null }
+        if ($null -ne $cardAction -and [string]$cardAction.label) {
+            $null = $Lines.Add('<div class="act">' + (Html-Text (T-Fmt 'act.inTool' @([string]$cardAction.label))) + '</div>')
         }
 
         $details = @($card.details)
@@ -5774,7 +5799,7 @@ function Write-Reports {
            '.meter.warn .f{background:#b7791f}.meter.bad .f{background:#b3261e}' +
            '.line{font-size:12.5px;color:#475467;margin-top:6px}' +
            'details{margin-top:8px}summary{cursor:pointer;font-size:12.5px;color:#1a56db;outline:none}' +
-           'details .d{font-size:12px;color:#475467;margin-top:6px}' +'.dline{font-family:Consolas,monospace;direction:ltr;text-align:left;line-height:1.7}' +'.dline.rtl{font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:12.5px;direction:rtl;text-align:right;line-height:1.9}' +'.dgroup{font-size:11.5px;font-weight:700;color:#344054;margin:10px 0 4px;letter-spacing:.2px}' +'.drow{display:flex;gap:12px;padding:3px 0;border-bottom:1px solid #F2F4F7;direction:inherit}' +'.dl{flex:0 0 46%;color:#667085}' +'.dv{flex:1;color:#101828;font-weight:600}' +'.dunk{font-size:11.5px;color:#667085;margin-top:8px;font-style:italic}' +
+           'details .d{font-size:12px;color:#475467;margin-top:6px}' +'.dline{font-family:Consolas,monospace;direction:ltr;text-align:left;line-height:1.7}' +'.dline.rtl{font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:12.5px;direction:rtl;text-align:right;line-height:1.9}' +'.dgroup{font-size:11.5px;font-weight:700;color:#344054;margin:10px 0 4px;letter-spacing:.2px}' +'.drow{display:flex;gap:12px;padding:3px 0;border-bottom:1px solid #F2F4F7;direction:inherit}' +'.dl{flex:0 0 46%;color:#667085}' +'.dv{flex:1;color:#101828;font-weight:600}' +'.dunk{font-size:11.5px;color:#667085;margin-top:8px;font-style:italic}' +'.act{font-size:12px;color:#1D4ED8;margin-top:8px;font-weight:600}' +
            '.small{color:#666;font-size:12px}pre{background:#f6f8fa;border:1px solid #e3e6ea;padding:10px;font-size:12px;overflow:auto}'
 
     $null = $html.Add('<!DOCTYPE html>')
@@ -7361,6 +7386,43 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $tbl.Controls.Add($dl, 0, $tbl.RowCount - 1)
         }
 
+        # the card's own action, where the card is
+        $act = $null
+        try { $act = $Card.action } catch { $act = $null }
+        if ($null -ne $act) {
+            $rowA = New-Object System.Windows.Forms.FlowLayoutPanel
+            $rowA.FlowDirection = 'LeftToRight'
+            $rowA.WrapContents = $false
+            $rowA.AutoSize = $true
+            $rowA.Dock = 'Top'
+            $rowA.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 10), 0, (& $px 2))
+
+            $ab = New-Object System.Windows.Forms.Button
+            $ab.Text = [string]$act.label
+            $ab.AutoSize = $false
+            $ab.Size = New-Object System.Drawing.Size((& $px 172), (& $px 32))
+            $ab.FlatStyle = 'Flat'
+            $ab.FlatAppearance.BorderSize = 1
+            $ab.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+            $ab.BackColor = [System.Drawing.Color]::White
+            $ab.ForeColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+            $ab.Font = $fBody
+            $ab.Cursor = 'Hand'
+            $ab.Margin = New-Object System.Windows.Forms.Padding(0)
+            $ab.Tag = [string]$act.key
+            if ([string]$act.why) {
+                $tip = New-Object System.Windows.Forms.ToolTip
+                $tip.SetToolTip($ab, [string]$act.why)
+            }
+            $ab.Add_Click({
+                try { Invoke-HealthAction -Key ([string]$this.Tag) -Owner ($this.FindForm()) } catch { }
+            })
+            $rowA.Controls.Add($ab)
+            $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+            $tbl.Controls.Add($rowA, 0, $tbl.RowCount - 1)
+        }
+
         return $tbl
     }
 
@@ -7603,6 +7665,8 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
 
 
 function Show-Maintenance {
+    param([switch]$PresetTemp)
+    $presetTemp = [bool]$PresetTemp
     if ($S['Busy']) {
         try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
@@ -7858,6 +7922,9 @@ function Show-Maintenance {
                     if ([bool]$it.exists -and [bool]$it.on) { $lstTemp.SetItemChecked($idx, $true) }
                     $idx = $idx + 1
                 }
+                if ($presetTemp) {
+                    for ($q = 0; $q -lt $lstTemp.Items.Count; $q++) { try { $lstTemp.SetItemChecked($q, $true) } catch { } }
+                }
                 $S['CleanupScan'] = $data
             }
             $lStatus.Text = (T 'mnt.done')
@@ -8021,12 +8088,38 @@ function Show-Maintenance {
         }
     })
 
+    if ($presetTemp) {
+        $mf.Add_Shown({ try { $bScanTemp.PerformClick() } catch { } })
+    }
+
     $bClose.Add_Click({ try { $script:MaintStop = $true; $mf.Close() } catch { } })
 
     $mf.Add_FormClosing({ try { $script:MaintStop = $true } catch { } })
 
     try { $null = $mf.ShowDialog($form) } catch { }
     try { $mf.Dispose() } catch { }
+}
+
+function Invoke-HealthAction {
+    param([string]$Key, $Owner)
+    if (-not $Key) { return }
+    try { if ($null -ne $Owner) { $Owner.Close() } } catch { }
+    if ($Key -eq 'freespace') {
+        try { Show-Maintenance -PresetTemp } catch { try { Show-Maintenance } catch { Show-Error (T 'err.fixPanel') $_ } }
+        return
+    }
+    if ($Key -eq 'maintenance') {
+        try { Show-Maintenance } catch { Show-Error (T 'err.fixPanel') $_ }
+        return
+    }
+    if ($Key -eq 'bitlocker') {
+        # opens the Windows page and stops there: turning encryption on is his call
+        $opened = $false
+        try { Start-Process -FilePath 'control.exe' -ArgumentList '/name Microsoft.BitLockerDriveEncryption' -ErrorAction Stop | Out-Null; $opened = $true } catch { $opened = $false }
+        if (-not $opened) { try { Start-Process 'ms-settings:deviceencryption' | Out-Null; $opened = $true } catch { $opened = $false } }
+        if (-not $opened) { try { Start-Process 'ms-settings:' | Out-Null } catch { } }
+        return
+    }
 }
 
 function Show-Settings {
