@@ -71,9 +71,13 @@ jobs:
         run: |
           $out = Join-Path $env:GITHUB_WORKSPACE ("renders\" + $env:LANG_CODE)
           Write-Host ("output folder: " + $out)
-          $renderArgs = @('-Mode', 'Render', '-Lang', $env:LANG_CODE, '-RenderOut', $out)
-          if ($env:DO_SCAN -eq 'true') { $renderArgs = $renderArgs + '-RenderScan' }
-          & $env:RENDER_SCRIPT @renderArgs
+          # named parameters, written out: an array splat of '-Mode','Render'
+          # was bound positionally and failed ValidateSet on the first run
+          if ($env:DO_SCAN -eq 'true') {
+            & $env:RENDER_SCRIPT -Mode Render -Lang $env:LANG_CODE -RenderOut $out -RenderScan
+          } else {
+            & $env:RENDER_SCRIPT -Mode Render -Lang $env:LANG_CODE -RenderOut $out
+          }
           $code = $LASTEXITCODE
           Write-Host ("render exit code: " + $code)
           # the program's own log goes with the pictures: it says what the
