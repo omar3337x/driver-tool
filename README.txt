@@ -1,4 +1,4 @@
-﻿PC Care 1.21.9
+﻿PC Care 1.21.10
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,14 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.10
+- When no devices can be read, the list is replaced by a sentence in the card
+  instead of five column headers over nothing, and the status line under the
+  window carries the reason in one short line that fits.
+- The status line is wider, so a long sentence is read instead of cut.
+- A long machine name ends in an ellipsis inside its pill, and the whole name is
+  on the tooltip.
 
 What is new in 1.21.9
 - The build machine can now photograph the empty screen: "-RenderEmptyDevices"

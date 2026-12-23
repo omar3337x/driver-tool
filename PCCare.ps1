@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.9
+  PC Care 1.21.10
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -75,7 +75,7 @@ $script:RenderEmptyDevices = [bool]$RenderEmptyDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.9'
+$ScriptVersion = '1.21.10'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -607,7 +607,8 @@ $script:Str['dev.codeSuffix'] = @{ en = ' (code {0})'; ar = ' (كود {0})' }
 $script:Str['dev.summary'] = @{ en = '{0} devices  ·  {1} need attention  ·  {2} updates waiting'; ar = '{0} جهاز  ·  {1} محتاج تدخل  ·  {2} تحديث مستني' }
 $script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
 $script:Str['dev.sumEmpty'] = @{ en = 'The device list came back empty. The line at the bottom says why.'; ar = 'قايمة الأجهزة رجعت فاضية. السطر اللي تحت بيقول ليه.' }
-$script:Str['status.noDevices'] = @{ en = 'No devices could be read this time. {0} The full reason is in the log; press Start scan to try again.'; ar = 'مقدرتش أقرا الأجهزة المرة دي. {0} السبب الكامل في اللوج؛ دوس ابدأ الفحص تحاول تاني.' }
+$script:Str['status.noDevices'] = @{ en = 'No devices were read. {0}'; ar = 'مفيش أجهزة اتقريت. {0}' }
+$script:Str['dev.emptyBody'] = @{ en = '{0} Press Start scan to try again; the log has the full reason.'; ar = '{0} دوس ابدأ الفحص تحاول تاني؛ السبب الكامل في اللوج.' }
 $script:Str['status.whyPnp'] = @{ en = 'Windows would not list the devices: {0}'; ar = 'ويندوز ماردّش بقايمة الأجهزة: {0}' }
 $script:Str['status.whyCim'] = @{ en = 'Windows would not give the device records: {0}'; ar = 'ويندوز مادّاش سجلات الأجهزة: {0}' }
 $script:Str['status.whyEmpty'] = @{ en = 'Windows answered, but with no devices at all.'; ar = 'ويندوز ردّ، بس من غير أي أجهزة.' }
@@ -7615,6 +7616,9 @@ $lblMachine.ForeColor = $uiCol.pillFg
 $lblMachine.BackColor = $uiCol.pillBg
 $lblMachine.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lblMachine.TextAlign = 'MiddleCenter'
+# a long machine name ends in an ellipsis inside the pill, and the whole name
+# is on the tooltip, rather than running out to the edge of the window
+$lblMachine.AutoEllipsis = $true
 $lblMachine.Location = New-Object System.Drawing.Point(700, 20)
 $lblMachine.Size = New-Object System.Drawing.Size(260, 24)
 $header.Controls.Add($lblMachine)
@@ -7812,6 +7816,18 @@ $null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
 $null = $lvDevices.Columns.Add((T 'col.date'), 90)
 $null = $lvDevices.Columns.Add((T 'col.provider'), 136)
 $grpDevices.Controls.Add($lvDevices)
+
+# the empty state is a sentence in the card, not five column headers over
+# nothing: a table that failed to fill looks like a fault, not an answer
+$lblDevEmpty = New-Object System.Windows.Forms.Label
+$lblDevEmpty.Text = ''
+$lblDevEmpty.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
+$lblDevEmpty.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$lblDevEmpty.Location = New-Object System.Drawing.Point(16, 78)
+$lblDevEmpty.Size = New-Object System.Drawing.Size(900, 60)
+$lblDevEmpty.Visible = $false
+if ($arUi) { $lblDevEmpty.TextAlign = 'MiddleLeft' }
+$grpDevices.Controls.Add($lblDevEmpty)
 $lvDevices.Add_HandleCreated({ try { Fit-ListColumns $lvDevices } catch { } })
 $lvDevices.Add_Resize({ try { Fit-ListColumns $lvDevices } catch { } })
 $lvDevices.Add_ItemChecked({ try { Fit-ListColumns $lvDevices } catch { } })
@@ -7896,7 +7912,8 @@ $lblStatus.Text = ''
 $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblStatus.Location = New-Object System.Drawing.Point(20, 10)
-$lblStatus.Size = New-Object System.Drawing.Size(420, 18)
+# wide enough for a full sentence at 9pt: at 420 a long one lost its tail
+$lblStatus.Size = New-Object System.Drawing.Size(560, 18)
 if ($arUi) { $lblStatus.TextAlign = 'MiddleLeft' }
 $footer.Controls.Add($lblStatus)
 
@@ -10406,6 +10423,12 @@ function On-Shown {
         $machine = ([string]$S['Sys'].Maker + ' ' + [string]$S['Sys'].ModelExact).Trim()
         if (-not $machine) { $machine = [string]$env:COMPUTERNAME }
         $lblMachine.Text = $machine
+        try {
+            if ($null -eq $script:MachineTip) {
+                $script:MachineTip = New-Object System.Windows.Forms.ToolTip
+            }
+            $script:MachineTip.SetToolTip($lblMachine, $machine)
+        } catch { }
 
         $S['Devices'] = Get-Inventory
         Fill-DeviceList
@@ -10435,8 +10458,14 @@ function On-Shown {
             }
             Set-Ready (T-Fmt 'status.noDevices' @($why))
             try { $lblDevSummary.Text = (T 'dev.sumEmpty') } catch { }
+            try {
+                $lblDevEmpty.Text = (T-Fmt 'dev.emptyBody' @($why))
+                $lblDevEmpty.Visible = $true
+                $lvDevices.Visible = $false
+            } catch { }
             Log-Line ('devices: the list is empty. ' + (Get-ReadStateText))
         } else {
+            try { $lblDevEmpty.Visible = $false; $lvDevices.Visible = $true } catch { }
             $lblSummary.Text = (T 'status.notScanned')
             Set-Ready (T-Fmt 'status.devicesFound' @([string]$devCount))
         }
@@ -11982,7 +12011,12 @@ function Invoke-RenderShots {
     try { $form.PerformLayout() } catch { }
     & $pump 700
 
-    # the device list is read here, exactly as the window does it on opening
+    # The devices tab is chosen first and the read happens after it, in the
+    # order the window itself uses. Choosing a tab clears the status line on
+    # purpose, so a read taken before the tab is chosen would have its sentence
+    # wiped and the picture would show an empty strip.
+    try { Set-MainTab -Key 'devices' } catch { }
+    & $pump 300
     try { On-Shown } catch { Log-Line ('render: the device list could not be read: ' + [string]$_.Exception.Message) }
     & $pump 400
 
@@ -12004,7 +12038,9 @@ function Invoke-RenderShots {
         # refusal would leave an empty tab. Nothing is running here: clear it.
         try { $S['Busy'] = $false } catch { }
         try {
-            Set-MainTab -Key $key
+            # the devices tab is already the chosen one, and choosing it again
+            # would clear the status line the read just wrote
+            if ($key -ne 'devices') { Set-MainTab -Key $key }
         } catch {
             $shot['error'] = [string]$_.Exception.Message
             Log-Line ('render: the tab ' + $key + ' could not be built: ' + [string]$_.Exception.Message)
