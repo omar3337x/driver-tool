@@ -1,4 +1,4 @@
-﻿PC Care 1.21.6
+﻿PC Care 1.21.7
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,18 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.7
+- The Arabic header now really turns round. The previous build asked the header
+  panel to mirror itself, and a panel has no such property, so nothing moved and
+  the version label was pushed off the left edge on top of the badge. The
+  positions are now worked out from the header's own width, and there is a test
+  for that arithmetic.
+- A card that draws its facts in groups no longer prints the same facts a second
+  time underneath them, which is why the Windows block appeared twice under one
+  disk.
+- The banner at the top of the health screen has room for an Arabic heading and
+  the line under it, so the two no longer touch.
 
 What is new in 1.21.6
 - The direction marks that keep a number or a Latin name in place inside an

@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.6
+  PC Care 1.21.7
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -69,7 +69,7 @@ $script:RenderScan = [bool]$RenderScan
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.6'
+$ScriptVersion = '1.21.7'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -2651,6 +2651,17 @@ function Get-CheckedAtText {
         return $d.ToString('yyyy-MM-dd HH:mm')
     } catch { }
     return $v
+}
+
+function Get-HeaderX {
+    # Where a part of the header sits. Mirrored, the same part is measured from
+    # the other edge, so nothing can end up off the edge and the two languages
+    # are one piece of arithmetic.
+    param([int]$HeaderWidth = 980, [int]$Left = 0, [int]$PartWidth = 0, [bool]$Mirror = $false)
+    if (-not $Mirror) { return $Left }
+    $x = $HeaderWidth - $Left - $PartWidth
+    if ($x -lt 0) { $x = 0 }
+    return $x
 }
 
 function Get-UpdateCheckResult {
@@ -7410,13 +7421,11 @@ $header = New-Object System.Windows.Forms.Panel
 $header.Location = New-Object System.Drawing.Point(0, 0)
 $header.Size = New-Object System.Drawing.Size(980, 64)
 $header.BackColor = [System.Drawing.Color]::White
-# The header is a panel of absolutely placed parts, so it has to be told to
-# mirror itself: without this the Arabic header keeps the logo and the title on
-# the left while the rest of the window turns round.
-if ($arUi) {
-    try { $header.RightToLeft = 'Yes' } catch { }
-    try { $header.RightToLeftLayout = $true } catch { }
-}
+# The header is a panel of absolutely placed parts. A Panel has no
+# RightToLeftLayout property at all, so the positions have to be mirrored by
+# hand; asking the panel to do it does nothing, and the Arabic header then keeps
+# the logo and the title on the left while the rest of the window turns round.
+if ($arUi) { try { $header.RightToLeft = 'Yes' } catch { } }
 $form.Controls.Add($header)
 
 $headerLine = New-Object System.Windows.Forms.Panel
@@ -7477,6 +7486,23 @@ $lblVersion.AutoSize = $true
 $lblVersion.Location = New-Object System.Drawing.Point(470, 34)
 $header.Controls.Add($lblVersion)
 
+$mirrorHeader = {
+    # left and right are worked out from the header's own width, so the two
+    # languages are the same code with one difference, and no part can end up
+    # off the edge
+    try {
+        $w = [int]$header.ClientSize.Width
+        if ($w -lt 200) { $w = 980 }
+        $logo.Left = (Get-HeaderX -HeaderWidth $w -Left 20 -PartWidth ([int]$logo.Width) -Mirror $arUi)
+        $lblTitle.Left = (Get-HeaderX -HeaderWidth $w -Left 64 -PartWidth ([int]$lblTitle.Width) -Mirror $arUi)
+        $lblSub.Left = (Get-HeaderX -HeaderWidth $w -Left 65 -PartWidth ([int]$lblSub.Width) -Mirror $arUi)
+        $lblMachine.Left = (Get-HeaderX -HeaderWidth $w -Left 700 -PartWidth ([int]$lblMachine.Width) -Mirror $arUi)
+        $lblUpdate.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$lblUpdate.Width) -Mirror $arUi)
+        $btnDownload.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$btnDownload.Width) -Mirror $arUi)
+        & $placeVersion
+    } catch { }
+}
+
 $placeVersion = {
     try {
         $x = [int]$lblSub.Right + 12
@@ -7488,8 +7514,7 @@ $placeVersion = {
         }
     } catch { }
 }
-$header.Add_Resize({ try { & $placeVersion } catch { } })
-$header.Add_Layout({ try { & $placeVersion } catch { } })
+$header.Add_Resize({ try { & $mirrorHeader } catch { } })
 
 $lblMachine = New-Object System.Windows.Forms.Label
 $lblMachine.Text = ''
@@ -7523,7 +7548,7 @@ $btnDownload.Visible = $false
 $header.Controls.Add($btnDownload)
 
 $null = $header.PerformLayout()
-& $placeVersion
+& $mirrorHeader
 
 # ---- the tab strip
 $tabStrip = New-Object System.Windows.Forms.Panel
@@ -7944,7 +7969,7 @@ function Apply-Language {
     # the moment the language is changed, so the two never mix.
     try { $lblSub.Text = (T 'app.subtitle') } catch { }
     try { $lblVersion.Text = (T-Fmt 'app.version' @($ScriptVersion)) } catch { }
-    try { & $placeVersion } catch { }
+    try { & $mirrorHeader } catch { }
     try { $btnScan.Text = (T 'btn.scan') } catch { }
     try { $btnStop.Text = (T 'btn.stop') } catch { }
     try { $grpUpdates.Controls[0].Text = (T 'grp.updates').Trim() } catch { }
@@ -8192,8 +8217,8 @@ $null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.W
         $y = (& $px 14)
         if ($null -ne $hUi.banner) {
             $hUi.banner.Location = New-Object System.Drawing.Point((& $px 14), $y)
-            $hUi.banner.Size = New-Object System.Drawing.Size($cardW, (& $px 84))
-            $y = $y + (& $px 84) + (& $px 12)
+            $hUi.banner.Size = New-Object System.Drawing.Size($cardW, (& $px 92))
+            $y = $y + (& $px 92) + (& $px 12)
         }
         foreach ($c in $hUi.cards) {
             $h = 70
@@ -8422,7 +8447,9 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                         }
                     }
 
-                    if ($details.Count -gt 0) {
+                    # the groups are drawn as rows here, so the flattened copy
+                    # of the same rows would print every fact a second time
+                    if ($details.Count -gt 0 -and -not $hasGroups) {
                         $tail = New-Object System.Windows.Forms.Label
                         $tail.Text = ($details -join "`r`n")
                         $tail.Font = $fDetail
@@ -8603,7 +8630,9 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             }
 
             $bn = New-Object System.Windows.Forms.Panel
-            $bn.Size = New-Object System.Drawing.Size($cardW, (& $px 84))
+            # tall enough for an Arabic heading and the line under it, which are
+            # both taller than their Latin twins
+            $bn.Size = New-Object System.Drawing.Size($cardW, (& $px 92))
             $bn.Location = New-Object System.Drawing.Point((& $px 14), (& $px 14))
             $bn.BackColor = [System.Drawing.Color]::FromArgb(238, 241, 245)
             $bn.ForeColor = [System.Drawing.Color]::FromArgb(40, 48, 63)
@@ -8628,7 +8657,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $bt2.Size = New-Object System.Drawing.Size(($cardW - (& $px 36)), (& $px 24))
             $bt2.TextAlign = 'MiddleLeft'
             if ($ar) { $bt2.TextAlign = 'MiddleLeft' }
-            $bt2.Location = New-Object System.Drawing.Point((& $px 18), (& $px 48))
+            $bt2.Location = New-Object System.Drawing.Point((& $px 18), (& $px 54))
             $bn.Controls.Add($bt2)
 
             $hStack.Controls.Add($bn)
