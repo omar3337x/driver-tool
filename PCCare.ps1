@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.2
+  PC Care 1.21.3
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.2'
+$ScriptVersion = '1.21.3'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -528,6 +528,21 @@ $script:Str['act.bitlocker'] = @{ en = 'Open encryption setup'; ar = 'افتح �
 $script:Str['act.bitlockerWhy'] = @{ en = 'Opens the Windows page and stops there. Turning encryption on is your decision: it locks the disk behind a key you have to keep.'; ar = 'بيفتح صفحة ويندوز ويقف عند كده. تشغيل التشفير قرارك إنت: بيقفل القرص ورا مفتاح لازم تحتفظ بيه.' }
 $script:Str['act.maint'] = @{ en = 'Run the check'; ar = 'ابدأ الفحص' }
 $script:Str['act.maintWhy'] = @{ en = 'Runs the system file check, the disk check and the cleanup scan, and reports what they found.'; ar = 'بيشغّل فحص ملفات النظام وفحص القرص وفحص التنظيف، وبيقول لقى إيه.' }
+$script:Str['act.checkupdate'] = @{ en = 'Check for updates'; ar = 'اتأكد من التحديث' }
+$script:Str['act.checkupdateWhy'] = @{ en = 'Asks GitHub for the newest version now and tells you the answer. Nothing is downloaded or installed by itself.'; ar = 'بيسأل GitHub على آخر نسخة دلوقتي ويقولك النتيجة. مفيش حاجة بتتنزّل أو بتتثبّت لوحدها.' }
+$script:Str['upd.checkTitle'] = @{ en = 'Check for updates'; ar = 'التأكد من التحديث' }
+$script:Str['upd.checking'] = @{ en = 'Checking...'; ar = 'بيتأكد…' }
+$script:Str['upd.checkingLine'] = @{ en = 'Asking GitHub for the newest version...'; ar = 'بسأل GitHub على آخر نسخة…' }
+$script:Str['upd.checkingLong'] = @{ en = 'Still asking GitHub ({0} seconds)...'; ar = 'لسه بسأل GitHub ({0} ثانية)…' }
+$script:Str['upd.checkCurrent'] = @{ en = 'Up to date. GitHub has {0} and this copy is {1}.'; ar = 'إنت على آخر نسخة. GitHub عنده {0}، واللي عندك {1}.' }
+$script:Str['upd.checkNewer'] = @{ en = 'A newer version is on GitHub: {0}. This copy is {1}. The Download update button at the top of the window now offers it; nothing is installed unless you press it.'; ar = 'فيه نسخة أحدث على GitHub: {0}. اللي عندك {1}. زرار «نزّل التحديث» فوق في النافذة بقى بيوفرها؛ مفيش حاجة بتتثبّت غير لما تدوس عليه.' }
+$script:Str['upd.checkFailed'] = @{ en = 'The check did not finish: {0}'; ar = 'التأكد ماخلصش: {0}' }
+$script:Str['upd.checkNoAnswer'] = @{ en = 'GitHub did not answer within {0} seconds, so there is no answer either way. Try again in a minute.'; ar = 'GitHub ماردّش في {0} ثانية، فمفيش جواب لا بنعم ولا بلا. جرّب تاني بعد دقيقة.' }
+$script:Str['upd.checkBusy'] = @{ en = 'A check is already running. Give it a moment.'; ar = 'فيه تأكد شغال خلاص. استنى لحظة.' }
+$script:Str['upd.checkNoStart'] = @{ en = 'The check could not start: {0}'; ar = 'التأكد ماعرفش يبدأ: {0}' }
+$script:Str['upd.badAnswer'] = @{ en = 'GitHub answered with something that could not be read.'; ar = 'GitHub ردّ بحاجة ماعرفتش أقراها.' }
+$script:Str['cd.lastCheck'] = @{ en = 'Last check: GitHub had {0}, on {1}.'; ar = 'آخر تأكد: GitHub كان عنده {0}، بتاريخ {1}.' }
+$script:Str['cd.lastCheckNoTime'] = @{ en = 'Last check: GitHub had {0}.'; ar = 'آخر تأكد: GitHub كان عنده {0}.' }
 $script:Str['act.inTool'] = @{ en = 'In the tool: {0}'; ar = 'في الأداة: {0}' }
 $script:Str['cd.version'] = @{ en = 'Version'; ar = 'النسخة' }
 $script:Str['tab.devices'] = @{ en = 'Devices'; ar = 'الأجهزة' }
@@ -2586,6 +2601,70 @@ function Get-InstallButtonState {
     # words, not by greying the button out.
     param([int]$Ticked = 0, [bool]$Busy = $false)
     return @{ enabled = ($Ticked -gt 0); ticked = $Ticked; busy = $Busy }
+}
+
+function Get-CheckedAtText {
+    # the check writes its time as an ISO stamp; on the card it reads as a clock
+    param([string]$Text)
+    $v = [string]$Text
+    if (-not $v) { return '' }
+    try {
+        $d = [datetime]::Parse($v, [System.Globalization.CultureInfo]::InvariantCulture)
+        return $d.ToString('yyyy-MM-dd HH:mm')
+    } catch { }
+    return $v
+}
+
+function Get-UpdateCheckResult {
+    # One answer, in words, from what the background check wrote. Three outcomes
+    # and no fourth: this copy is the newest, a newer one exists, or the check
+    # did not finish and here is why. A check that failed is never reported as
+    # "up to date", because that would be a claim nobody made.
+    param($Data, [string]$Current = '')
+    $out = @{ state = 'failed'; line = ''; latest = ''; newer = $false; why = '' }
+    if (-not $Current) { $Current = [string]$ScriptVersion }
+
+    if ($null -eq $Data) {
+        $out['why'] = (T 'upd.badAnswer')
+        $out['line'] = (T-Fmt 'upd.checkFailed' @([string]$out['why']))
+        return $out
+    }
+
+    $ok = $false
+    try { $ok = [bool]$Data.ok } catch { $ok = $false }
+    $latest = ''
+    try { $latest = ([string]$Data.latest).Trim() } catch { $latest = '' }
+    $why = ''
+    try { $why = ([string]$Data.error).Trim() } catch { $why = '' }
+
+    if (-not $ok -or -not $latest) {
+        if (-not $why) { $why = (T 'upd.badAnswer') }
+        $out['why'] = $why
+        $out['line'] = (T-Fmt 'upd.checkFailed' @($why))
+        return $out
+    }
+
+    $out['latest'] = $latest
+    $clean = ($latest -replace '^[vV]', '')
+    $cmp = 0
+    try {
+        $cmp = [int](Compare-DriverVersion ([string]$Current) $clean)
+    } catch {
+        $why = [string]$_.Exception.Message
+        $out['why'] = $why
+        $out['line'] = (T-Fmt 'upd.checkFailed' @($why))
+        return $out
+    }
+
+    if ($cmp -lt 0) {
+        $out['state'] = 'newer'
+        $out['newer'] = $true
+        $out['line'] = (T-Fmt 'upd.checkNewer' @($latest, [string]$Current))
+    } else {
+        $out['state'] = 'current'
+        $out['line'] = (T-Fmt 'upd.checkCurrent' @($latest, [string]$Current))
+    }
+    return $out
 }
 
 function Get-StatusText {
@@ -5966,6 +6045,19 @@ function Get-HealthModel {
         }
         # which build this is, so a screenshot answers the question
         $null = $pcMetrics.Add((New-Metric -Value ([string]$ScriptVersion) -Unit '' -Label (T 'cd.version')))
+
+        # a way to ask GitHub now, instead of waiting for the next automatic
+        # check. It is a question, not a change: nothing is downloaded here.
+        $pcActions += @{ key = 'checkupdate'; label = (T 'act.checkupdate'); why = (T 'act.checkupdateWhy') }
+
+        # and what the last check found, so the card answers without a press
+        $upInfo = $null
+        try { $upInfo = $S['UpdateInfo'] } catch { $upInfo = $null }
+        if ($null -ne $upInfo -and [string]$upInfo['latest']) {
+            $when = Get-CheckedAtText ([string]$upInfo['checkedAt'])
+            if ($when) { $null = $pcLines.Add((T-Fmt 'cd.lastCheck' @([string]$upInfo['latest'], $when))) }
+            else { $null = $pcLines.Add((T-Fmt 'cd.lastCheckNoTime' @([string]$upInfo['latest']))) }
+        }
         if ($null -ne $pc.bootTime) {
             $when = ''
             try { $when = ([datetime]$pc.bootTime).ToString('yyyy-MM-dd HH:mm') } catch { $when = '' }
@@ -7929,6 +8021,9 @@ function Show-Health {
         banner = $null
         footer = $null
         width = 832
+        check = $null
+        checkBtn = $null
+        checkNote = $null
     }
 
     # a two row table: the cards take everything, the buttons keep their strip
@@ -8296,6 +8391,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
         # the card's own action, where the card is
         $actList = @()
         try { $actList = @($Card['actions']) } catch { $actList = @() }
+        $pendingNote = $null
         if ($actList.Count -eq 0) {
             $one = $null
             try { $one = $Card['action'] } catch { $one = $null }
@@ -8327,13 +8423,59 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                 $tip = New-Object System.Windows.Forms.ToolTip
                 $tip.SetToolTip($ab, [string]$act['why'])
             }
-            $ab.Add_Click({
-                try { Invoke-HealthAction -Key ([string]$this.Tag) -Owner ($this.FindForm()) } catch { }
-            })
+            # the check button answers on the card itself, so it is wired to the
+            # screen it sits on; everything else leaves for its own window
+            if ([string]$act['key'] -eq 'checkupdate') {
+                $ab.Add_MouseDown({
+                    try { Log-Line ('update check: mouse down on the check button, enabled=' + [string]$this.Enabled) } catch { }
+                })
+                $ab.Add_Click({
+                    try {
+                        Log-Line 'update check: the button was pressed on the This PC card'
+                        $cb = $null
+                        try { $cb = $hUi.check } catch { $cb = $null }
+                        if ($null -ne $cb) { & $cb } else {
+                            $res = Invoke-UpdateCheckNow
+                            try { [System.Windows.Forms.MessageBox]::Show([string]$res['line'], (T 'upd.checkTitle'), 'OK', 'Information') | Out-Null } catch { }
+                        }
+                    } catch {
+                        try { Log-Line ('update check: the press ended in an error: ' + [string]$_.Exception.Message) } catch { }
+                    }
+                })
+                $note = New-Object System.Windows.Forms.Label
+                $note.Text = ''
+                try { $note.Text = [string]$S['CheckLine'] } catch { $note.Text = '' }
+                $note.AutoSize = $true
+                $note.Font = $fBody
+                $note.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
+                try {
+                    if ([string]$S['CheckState'] -eq 'newer') { $note.ForeColor = [System.Drawing.Color]::FromArgb(37, 99, 235) }
+                    if ([string]$S['CheckState'] -eq 'failed') { $note.ForeColor = [System.Drawing.Color]::FromArgb(179, 38, 30) }
+                } catch { }
+                $note.Margin = New-Object System.Windows.Forms.Padding(0, (& $px 8), 0, 0)
+                $note.MaximumSize = New-Object System.Drawing.Size($inner, 0)
+                $note.Dock = 'Top'
+                if (-not [string]$note.Text) { $note.Visible = $false }
+                $pendingNote = $note
+                $hUi.checkBtn = $ab
+                $hUi.checkNote = $note
+            } else {
+                $ab.Add_Click({
+                    try { Invoke-HealthAction -Key ([string]$this.Tag) -Owner ($this.FindForm()) } catch { }
+                })
+            }
             $rowA.Controls.Add($ab)
             $tbl.RowCount = $tbl.RowCount + 1
 $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
             $tbl.Controls.Add($rowA, 0, $tbl.RowCount - 1)
+            if ($null -ne $pendingNote) {
+                # the answer to a press sits under the row of buttons, across the
+                # whole card, so a long sentence wraps instead of being cut off
+                $tbl.RowCount = $tbl.RowCount + 1
+$null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
+                $tbl.Controls.Add($pendingNote, 0, $tbl.RowCount - 1)
+                $pendingNote = $null
+            }
         }
         }
 
@@ -8513,6 +8655,88 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             try { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'PC Care', 'OK', 'Warning') } catch { }
         }
     }
+
+    $hCheckUpdate = {
+        # The press leaves its receipt first, then the button says in words that
+        # it is working, and it always ends in a sentence: on the card, in the
+        # status line, in the log, and in a box he cannot miss.
+        $btn = $null
+        try { $btn = $hUi.checkBtn } catch { $btn = $null }
+        $note = $null
+        try { $note = $hUi.checkNote } catch { $note = $null }
+        if ($null -ne $note) { try { $note.Visible = $true } catch { } }
+
+        $busy = $false
+        try { $busy = [bool]$S['CheckBusy'] } catch { $busy = $false }
+        if ($busy) {
+            Log-Line 'update check: a press arrived while a check was already running, so it was not started again'
+            if ($null -ne $note) { try { $note.Text = (T 'upd.checkBusy') } catch { } }
+            return
+        }
+
+        $S['CheckBusy'] = $true
+        $wasEnabled = $true
+        try {
+            if ($null -ne $btn) {
+                $wasEnabled = [bool]$btn.Enabled
+                $btn.Text = (T 'upd.checking')
+                $btn.Enabled = $false
+            }
+        } catch { }
+        if ($null -ne $note) { try { $note.Text = (T 'upd.checkingLine') } catch { } }
+        try { & $hRelayout } catch { }
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+
+        try {
+            $prog = @{ last = -1 }
+            $onWait = {
+                param($secs)
+                try {
+                    if ($secs -lt 3) { return }
+                    if ($secs -eq $prog.last) { return }
+                    $prog.last = $secs
+                    if ($null -ne $note) { $note.Text = (T-Fmt 'upd.checkingLong' @([string]$secs)) }
+                } catch { }
+            }
+            $res = Invoke-UpdateCheckNow -OnWait $onWait
+            $line = ''
+            try { $line = [string]$res['line'] } catch { $line = '' }
+            if (-not $line) { $line = (T-Fmt 'upd.checkFailed' @((T 'upd.badAnswer'))) }
+            $state = ''
+            try { $state = [string]$res['state'] } catch { $state = 'failed' }
+            if (-not $state) { $state = 'failed' }
+
+            try { $S['CheckLine'] = $line; $S['CheckState'] = $state } catch { }
+            if ($null -ne $note) {
+                try {
+                    $note.Text = $line
+                    $col = [System.Drawing.Color]::FromArgb(71, 85, 105)
+                    if ($state -eq 'newer') { $col = [System.Drawing.Color]::FromArgb(37, 99, 235) }
+                    if ($state -eq 'failed') { $col = [System.Drawing.Color]::FromArgb(179, 38, 30) }
+                    $note.ForeColor = $col
+                    if ($null -ne $note.Parent) { $note.Parent.PerformLayout() }
+                } catch { }
+                try { & $hRelayout } catch { }
+            }
+            try { Set-Status $line } catch { }
+            $icon = 'Information'
+            if ($state -eq 'failed') { $icon = 'Warning' }
+            try { [System.Windows.Forms.MessageBox]::Show($line, (T 'upd.checkTitle'), 'OK', $icon) | Out-Null } catch { }
+        } catch {
+            $m = ''
+            try { $m = [string]$_.Exception.Message } catch { $m = '' }
+            Log-Line ('update check: the press ended in an error: ' + $m)
+            $line = (T-Fmt 'upd.checkFailed' @($m))
+            try { $S['CheckLine'] = $line; $S['CheckState'] = 'failed' } catch { }
+            if ($null -ne $note) { try { $note.Text = $line; $note.Visible = $true } catch { } }
+            try { & $hRelayout } catch { }
+            try { [System.Windows.Forms.MessageBox]::Show($line, (T 'upd.checkTitle'), 'OK', 'Warning') | Out-Null } catch { }
+        } finally {
+            if ($null -ne $btn) { try { $btn.Text = (T 'act.checkupdate'); $btn.Enabled = $wasEnabled } catch { } }
+            $S['CheckBusy'] = $false
+        }
+    }
+    $hUi.check = $hCheckUpdate
 
     $hRunElevated = {
         & $hRender $null
@@ -9081,6 +9305,17 @@ function Show-Maintenance {
 function Invoke-HealthAction {
     param([string]$Key, $Owner)
     if (-not $Key) { return }
+    if ($Key -eq 'checkupdate') {
+        # the card wires this button to its own screen; this is the road in when
+        # it could not, and it still has to end in words
+        $res = $null
+        try { $res = Invoke-UpdateCheckNow } catch { $res = $null }
+        $line = ''
+        if ($null -ne $res) { try { $line = [string]$res['line'] } catch { $line = '' } }
+        if (-not $line) { $line = (T-Fmt 'upd.checkFailed' @((T 'upd.badAnswer'))) }
+        try { [System.Windows.Forms.MessageBox]::Show($line, (T 'upd.checkTitle'), 'OK', 'Information') | Out-Null } catch { }
+        return
+    }
     try { if ($null -ne $Owner) { $Owner.Close() } } catch { }
     if ($Key -eq 'freespace') {
         try { Show-Maintenance -PresetTemp } catch { try { Show-Maintenance } catch { Show-Error (T 'err.fixPanel') $_ } }
@@ -10020,6 +10255,71 @@ function On-UpdateTick {
             }
         }
     } catch { }
+}
+
+function Invoke-UpdateCheckNow {
+    # One press, one answer. It starts the same background check the automatic
+    # path uses, waits for it here with a deadline, and returns the verdict as
+    # words. It never shows a dialog itself: the caller owns the words.
+    param([int]$TimeoutSec = 90, $OnWait = $null)
+    $out = @{ state = 'failed'; line = ''; latest = ''; newer = $false; why = ''; started = $false }
+
+    $path = Join-Path $env:TEMP ('drivertool-update-' + [guid]::NewGuid().ToString('N') + '.json')
+    try {
+        $launch = Get-WorkerLaunch -Task 'UpdateCheck' -OutPath $path -PicksPath ''
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = [string]$launch.FileName
+        $psi.Arguments = [string]$launch.Arguments
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        foreach ($k in $launch.Env.Keys) { try { $psi.EnvironmentVariables[[string]$k] = [string]$launch.Env[$k] } catch { } }
+        $null = [System.Diagnostics.Process]::Start($psi)
+        $out['started'] = $true
+        Log-Line ('update check: started by the button, answer expected in ' + [string]$TimeoutSec + ' seconds at most')
+    } catch {
+        $msg = ''
+        try { $msg = [string]$_.Exception.Message } catch { $msg = '' }
+        Log-Line ('update check: the background check could not start: ' + $msg)
+        $out['why'] = $msg
+        $out['line'] = (T-Fmt 'upd.checkNoStart' @($msg))
+        return $out
+    }
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSec)
+    $began = Get-Date
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Path -LiteralPath $path) { break }
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+        if ($null -ne $OnWait) {
+            $secs = 0
+            try { $secs = [int]((Get-Date) - $began).TotalSeconds } catch { $secs = 0 }
+            try { & $OnWait $secs } catch { }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+
+    if (-not (Test-Path -LiteralPath $path)) {
+        Log-Line ('update check: no answer in ' + [string]$TimeoutSec + ' seconds')
+        $out['why'] = 'no answer'
+        $out['line'] = (T-Fmt 'upd.checkNoAnswer' @([string]$TimeoutSec))
+        return $out
+    }
+
+    $data = $null
+    try { $data = ([System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8) | ConvertFrom-Json) } catch { $data = $null }
+    try { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } catch { }
+
+    if ($null -ne $data) {
+        try { Merge-WorkerLog $data } catch { }
+        try { if ([bool]$data.ok) { Save-UpdateCache $data } } catch { }
+        # the header of the main window offers a newer release, so it hears the
+        # same answer the card does
+        try { Apply-UpdateInfo $data } catch { }
+    }
+
+    $res = Get-UpdateCheckResult -Data $data -Current ([string]$ScriptVersion)
+    Log-Line ('update check: ' + [string]$res.state + ' - ' + [string]$res.line)
+    return $res
 }
 
 function Start-UpdateCheck {

@@ -1,4 +1,4 @@
-﻿PC Care 1.21.2
+﻿PC Care 1.21.3
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,18 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.3
+- A "Check for updates" button on the This PC card, next to the version. It asks
+  GitHub for the newest release now, instead of waiting for the automatic check,
+  and it always ends in words: up to date (and which version GitHub has), a newer
+  version is available (with both numbers), or the check did not finish and why.
+- While it waits, the button says it is checking and the line under it counts the
+  seconds, so a slow GitHub answer cannot look like another dead button.
+- The press writes a line in PCCare.log before it does anything, and the answer
+  stays under the button afterwards.
+- The card also says when the last check was and what GitHub had then, so the
+  question can be answered without pressing anything.
 
 What is new in 1.21.2
 - The Install button could look pressable and do nothing. It was disabled
