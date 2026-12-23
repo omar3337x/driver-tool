@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.7
+  PC Care 1.21.8
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -69,7 +69,7 @@ $script:RenderScan = [bool]$RenderScan
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.7'
+$ScriptVersion = '1.21.8'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -600,6 +600,11 @@ $script:Str['ui.noTech'] = @{ en = 'No technical details were recorded for this 
 $script:Str['dev.codeSuffix'] = @{ en = ' (code {0})'; ar = ' (كود {0})' }
 $script:Str['dev.summary'] = @{ en = '{0} devices  ·  {1} need attention  ·  {2} updates waiting'; ar = '{0} جهاز  ·  {1} محتاج تدخل  ·  {2} تحديث مستني' }
 $script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
+$script:Str['dev.sumEmpty'] = @{ en = 'The device list came back empty. The line at the bottom says why.'; ar = 'قايمة الأجهزة رجعت فاضية. السطر اللي تحت بيقول ليه.' }
+$script:Str['status.noDevices'] = @{ en = 'No devices could be read this time. {0} The full reason is in the log; press Start scan to try again.'; ar = 'مقدرتش أقرا الأجهزة المرة دي. {0} السبب الكامل في اللوج؛ دوس ابدأ الفحص تحاول تاني.' }
+$script:Str['status.whyPnp'] = @{ en = 'Windows would not list the devices: {0}'; ar = 'ويندوز ماردّش بقايمة الأجهزة: {0}' }
+$script:Str['status.whyCim'] = @{ en = 'Windows would not give the device records: {0}'; ar = 'ويندوز مادّاش سجلات الأجهزة: {0}' }
+$script:Str['status.whyEmpty'] = @{ en = 'Windows answered, but with no devices at all.'; ar = 'ويندوز ردّ، بس من غير أي أجهزة.' }
 $script:Str['rep.lastOne'] = @{ en = 'The last report was made {0}.'; ar = 'آخر تقرير اتعمل {0}.' }
 $script:Str['rep.noneYet'] = @{ en = 'No report has been made yet.'; ar = 'لسه مفيش تقرير اتعمل.' }
 $script:Str['snap.batt'] = @{ en = 'Battery health went from {0}% to {1}% since the last check.'; ar = 'صحة البطارية نزلت من {0}% لـ{1}% من آخر فحص.' }
@@ -1618,6 +1623,29 @@ function Get-HResultText {
     return '0x' + $h.ToString('X8')
 }
 
+$script:ReadState = @{ signed = ''; present = ''; entities = ''; cim = ''; error = '' }
+
+function Set-ReadState {
+    # One place that remembers what each Windows query answered, so the screen
+    # and the log can say why a list is empty instead of showing it empty.
+    param([string]$Key, [string]$Value, [string]$Error = '')
+    try {
+        $script:ReadState[$Key] = $Value
+        if ($Error -and -not $script:ReadState['error']) { $script:ReadState['error'] = $Error }
+    } catch { }
+}
+
+function Get-ReadStateText {
+    $parts = @()
+    foreach ($k in @('signed', 'entities', 'present', 'cim')) {
+        $v = ''
+        try { $v = [string]$script:ReadState[$k] } catch { $v = '' }
+        if ($v) { $parts = $parts + ($k + '=' + $v) }
+    }
+    if ($parts.Count -eq 0) { return 'nothing was read' }
+    return ($parts -join '; ')
+}
+
 function Get-SystemFacts {
     $osText = 'unknown'
     $maker = ''
@@ -1645,7 +1673,13 @@ function Get-SystemFacts {
         if ($cs.TotalPhysicalMemory) {
             $ramText = ([math]::Round(([double]$cs.TotalPhysicalMemory) / 1073741824, 1)).ToString() + ' GB'
         }
-    } catch { }
+        Set-ReadState 'cim' 'answered'
+    } catch {
+        # this is the same subsystem the device list comes from, so its state is
+        # written down even when the machine name falls back to the computer name
+        Set-ReadState 'cim' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
+        Warn-Line ('Windows Management would not answer the machine questions: ' + [string]$_.Exception.Message)
+    }
 
     try {
         $b = Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop
@@ -1722,17 +1756,33 @@ function Get-SystemFacts {
 
 function Get-Inventory {
     $signedMap = @{}
+    $rows = @()
     try {
         $rows = @(Get-CimInstance -ClassName Win32_PnPSignedDriver -ErrorAction Stop)
         foreach ($r in $rows) {
             if ($r.DeviceID) { $signedMap[([string]$r.DeviceID).ToUpperInvariant()] = $r }
         }
+        Set-ReadState 'signed' ('ok ' + [string]$rows.Count)
         Log-Line ('Driver records read: ' + [string]$rows.Count)
     } catch {
+        Set-ReadState 'signed' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
         Warn-Line ('Could not read driver details: ' + $_.Exception.Message)
+        # a provider that is still starting answers the second time
+        Start-Sleep -Milliseconds 800
+        try {
+            $rows = @(Get-CimInstance -ClassName Win32_PnPSignedDriver -ErrorAction Stop)
+            foreach ($r in $rows) {
+                if ($r.DeviceID) { $signedMap[([string]$r.DeviceID).ToUpperInvariant()] = $r }
+            }
+            Set-ReadState 'signed' ('ok ' + [string]$rows.Count + ' (second try)')
+            Log-Line ('Driver records read on the second try: ' + [string]$rows.Count)
+        } catch {
+            Warn-Line ('Driver records failed twice: ' + $_.Exception.Message)
+        }
     }
 
     $hwMap = @{}
+    $ents = @()
     try {
         $ents = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop)
         foreach ($e in $ents) {
@@ -1741,12 +1791,39 @@ function Get-Inventory {
             if ($e.HardwareID) { $ids = ($e.HardwareID -join '; ') }
             $hwMap[([string]$e.DeviceID).ToUpperInvariant()] = $ids
         }
-    } catch { }
+        Set-ReadState 'entities' ('ok ' + [string]$ents.Count)
+    } catch {
+        Set-ReadState 'entities' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
+        Warn-Line ('Could not read the device records: ' + $_.Exception.Message)
+    }
 
     $present = @()
     try { $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop) } catch {
+        Set-ReadState 'present' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
         Warn-Line ('Could not list present devices: ' + $_.Exception.Message)
     }
+    # This is the read that fills the screen, so one silent failure is not
+    # allowed to empty it: Windows Management answers slowly for a few seconds
+    # after a logon, and a provider that is still starting looks exactly like a
+    # machine with no devices.
+    if ($present.Count -eq 0) {
+        $waits = @(400, 1200, 2500)
+        $try = 0
+        foreach ($wait in $waits) {
+            Start-Sleep -Milliseconds $wait
+            $try = $try + 1
+            try {
+                $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
+            } catch {
+                Set-ReadState 'present' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
+                Warn-Line ('device list, try ' + [string]$try + ' after waiting: ' + $_.Exception.Message)
+                continue
+            }
+            Log-Line ('present devices: try ' + [string]$try + ' after waiting answered with ' + [string]$present.Count)
+            if ($present.Count -gt 0) { break }
+        }
+    }
+    if ($present.Count -gt 0) { Set-ReadState 'present' ('ok ' + [string]$present.Count) }
 
     $items = New-Object System.Collections.ArrayList
 
@@ -10325,8 +10402,28 @@ function On-Shown {
             }
         }
         $S['Busy'] = $false
-        $lblSummary.Text = (T 'status.notScanned')
-        Set-Ready (T-Fmt 'status.devicesFound' @([string]$S['Devices'].Count))
+        $devCount = 0
+        try { $devCount = [int]$S['Devices'].Count } catch { $devCount = 0 }
+        if ($devCount -eq 0) {
+            # a blank screen is not an answer: it says which Windows query came
+            # back empty, in words, and the log carries the same sentence
+            $why = (T 'status.whyEmpty')
+            $presentState = ''
+            try { $presentState = [string]$script:ReadState['present'] } catch { $presentState = '' }
+            $signedState = ''
+            try { $signedState = [string]$script:ReadState['signed'] } catch { $signedState = '' }
+            if ($presentState -like 'failed*') {
+                $why = (T-Fmt 'status.whyPnp' @((Get-OneLine ($presentState -replace '^failed:\s*', ''))))
+            } elseif ($signedState -like 'failed*') {
+                $why = (T-Fmt 'status.whyCim' @((Get-OneLine ($signedState -replace '^failed:\s*', ''))))
+            }
+            Set-Ready (T-Fmt 'status.noDevices' @($why))
+            try { $lblDevSummary.Text = (T 'dev.sumEmpty') } catch { }
+            Log-Line ('devices: the list is empty. ' + (Get-ReadStateText))
+        } else {
+            $lblSummary.Text = (T 'status.notScanned')
+            Set-Ready (T-Fmt 'status.devicesFound' @([string]$devCount))
+        }
     } catch {
         Show-Error 'Could not read the devices on this PC.' $_
     }

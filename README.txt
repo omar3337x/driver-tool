@@ -1,4 +1,4 @@
-﻿PC Care 1.21.7
+﻿PC Care 1.21.8
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,16 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.8
+- If the device list comes back empty, the screen now says which Windows query
+  came back empty and why, and the log carries the same sentence. It no longer
+  says "No devices read yet" as if nothing had been tried.
+- The device list is asked three times, with a short wait between tries, and the
+  driver records twice: Windows Management answers slowly for a few seconds
+  after a logon, and one silent failure used to leave the whole screen empty.
+- The machine questions record whether Windows answered them, so the log always
+  says whether Windows Management was working in that run.
 
 What is new in 1.21.7
 - The Arabic header now really turns round. The previous build asked the header
