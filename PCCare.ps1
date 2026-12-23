@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.19.2
+  PC Care 1.20.0
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.19.2'
+$ScriptVersion = '1.20.0'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -106,7 +106,7 @@ $script:Str = @{
     'filter.updates'          = @{ en = 'Only devices with an update'; ar = 'الأجهزة اللي ليها تحديث بس' }
     'filter.problems'         = @{ en = 'Only devices with a problem'; ar = 'الأجهزة اللي فيها مشكلة بس' }
 
-    'hint.rightClick'         = @{ en = 'Right-click a device: fix it, or open its driver page'; ar = 'رايت كليك على أي جهاز: إصلاحه، أو صفحة الدرايفر بتاعته' }
+    'hint.rightClick'         = @{ en = 'Right-click a device: fix it, or open its driver page'; ar = 'بالزر الأيمن على أي جهاز: صلّحه، أو افتح صفحة الدرايفر بتاعه' }
     'hint.nothingInstalled'   = @{ en = 'Nothing is installed until you tick an update, press Install, and confirm.'; ar = 'مفيش أي حاجة بتتثبت غير لما تعلّم على تحديث وتدوس تثبيت وتوافق.' }
 
     'status.starting'         = @{ en = 'Starting...'; ar = 'بيبدأ...' }
@@ -537,6 +537,23 @@ $script:Str['tab.report'] = @{ en = 'Report'; ar = 'التقرير' }
 $script:Str['rep.card'] = @{ en = 'The report'; ar = 'التقرير' }
 $script:Str['rep.cardLine'] = @{ en = 'One page with everything this program read: the devices and their drivers, the health of the disks, the battery and the memory, what it could not read and why. It opens in your browser and it is saved next to the program, so you can send it or keep it.'; ar = 'صفحة واحدة فيها كل اللي البرنامج قريه: الأجهزة ودرايفراتها، وصحة الأقراص والبطارية والرام، واللي مقدرش يقراه وليه. بتفتح في المتصفح وبتتحفظ جنب البرنامج، فتقدر تبعتها أو تحتفظ بيها.' }
 $script:Str['rep.openFolder'] = @{ en = 'Open the folder'; ar = 'افتح الفولدر' }
+$script:Str['rep.maker'] = @{ en = 'maker'; ar = 'الصانع' }
+$script:Str['menu.pageVendor'] = @{ en = 'Open the {0} driver page'; ar = 'افتح صفحة درايفر {0}' }
+$script:Str['menu.pageWhere'] = @{ en = 'Where does the {0} driver come from?'; ar = 'درايفر {0} جاي منين؟' }
+$script:Str['fix.errPrepare'] = @{ en = 'The step could not be prepared: {0}'; ar = 'الخطوة ماعرفتش تتجهز: {0}' }
+$script:Str['fix.errRefused'] = @{ en = 'The administrator prompt was refused, so nothing was changed.'; ar = 'طلب صلاحيات المسؤول اترفض، فمفيش أي حاجة اتغيرت.' }
+$script:Str['fix.errStart'] = @{ en = 'The step could not start: {0}'; ar = 'الخطوة ماعرفتش تبدأ: {0}' }
+$script:Str['fix.errNoResult'] = @{ en = 'The step finished but wrote no result. Open the log for the detail.'; ar = 'الخطوة خلصت بس مكتبتش نتيجة. افتح اللوج للتفاصيل.' }
+$script:Str['ui.noTech'] = @{ en = 'No technical details were recorded for this check.'; ar = 'مفيش تفاصيل تقنية اتسجلت في الفحص ده.' }
+$script:Str['dev.codeSuffix'] = @{ en = ' (code {0})'; ar = ' (كود {0})' }
+$script:Str['dev.summary'] = @{ en = '{0} devices  ·  {1} need attention  ·  {2} updates waiting'; ar = '{0} جهاز  ·  {1} محتاج تدخل  ·  {2} تحديث مستني' }
+$script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
+$script:Str['rep.lastOne'] = @{ en = 'The last report was made {0}.'; ar = 'آخر تقرير اتعمل {0}.' }
+$script:Str['rep.noneYet'] = @{ en = 'No report has been made yet.'; ar = 'لسه مفيش تقرير اتعمل.' }
+
+
+
+
 $script:Str['ui.failed'] = @{ en = 'This screen could not be drawn on this PC'; ar = 'الشاشة دي ماترسمتش على الكمبيوتر ده' }
 $script:Str['ui.failedHint'] = @{ en = 'The rest of the program still works, and the reason is in the log. You can open this screen in its own window, or try drawing it again.'; ar = 'باقي البرنامج شغال عادي، والسبب مكتوب في اللوج. تقدر تفتح الشاشة دي في نافذة لوحدها، أو تجرب ترسمها تاني.' }
 $script:Str['ui.openWindow'] = @{ en = 'Open it in its own window'; ar = 'افتحها في نافذة لوحدها' }
@@ -558,6 +575,31 @@ $script:Str['wu.factName'] = @{ en = 'Windows Update: last successful check'; ar
 $script:Str['wu.factMeaning'] = @{ en = 'The last time Windows Update finished a check with nothing wrong. A stopped update service is not a fault: on Windows 10 and 11 these services start when they are needed and sit stopped the rest of the time.'; ar = 'آخر مرة Windows Update خلّص فحص من غير مشكلة. الخدمة واقفة مش عيب: في ويندوز 10 و11 الخدمات دي بتقوم لما تحتاجها وبتقعد واقفة باقي الوقت.' }
 $script:Str['btn.installN'] = @{ en = 'Install selected ({0})'; ar = 'ثبّت المختار ({0})' }
 $script:Str['dev.whyUpdate'] = @{ en = 'Update available'; ar = 'فيه تحديث متاح' }
+$script:Str['stv.ok'] = @{ en = 'OK'; ar = 'سليم' }
+$script:Str['stv.error'] = @{ en = 'Needs attention'; ar = 'محتاج تدخل' }
+$script:Str['stv.degraded'] = @{ en = 'Working, but not fully'; ar = 'شغال بس مش كامل' }
+$script:Str['stv.disabled'] = @{ en = 'Turned off'; ar = 'متوقف' }
+$script:Str['stv.unknown'] = @{ en = 'Windows did not say'; ar = 'ويندوز ماقالش' }
+$script:Str['pb.1'] = @{ en = 'This device is not set up yet'; ar = 'الجهاز ده لسه مظبوطش' }
+$script:Str['pb.10'] = @{ en = 'Windows could not start this device'; ar = 'ويندوز مقدرش يشغّل الجهاز ده' }
+$script:Str['pb.12'] = @{ en = 'Two devices are asking for the same resource'; ar = 'جهازين بيطلبوا نفس المورد' }
+$script:Str['pb.14'] = @{ en = 'It needs a restart to finish'; ar = 'محتاج ريستارت علشان يخلص' }
+$script:Str['pb.18'] = @{ en = 'Its driver needs to be installed again'; ar = 'الدرايفر بتاعه محتاج يتثبت تاني' }
+$script:Str['pb.21'] = @{ en = 'Windows is about to remove it'; ar = 'ويندوز هيزيله' }
+$script:Str['pb.22'] = @{ en = 'It is turned off'; ar = 'الجهاز متوقف' }
+$script:Str['pb.24'] = @{ en = 'It is not connected'; ar = 'الجهاز مش موصول' }
+$script:Str['pb.28'] = @{ en = 'Its driver is not installed'; ar = 'الدرايفر بتاعه مش مثبت' }
+$script:Str['pb.31'] = @{ en = 'Windows could not add this device'; ar = 'ويندوز مقدرش يضيف الجهاز ده' }
+$script:Str['pb.37'] = @{ en = 'Its driver would not start'; ar = 'الدرايفر بتاعه مش عارف يبدأ' }
+$script:Str['pb.39'] = @{ en = 'Its driver is damaged or missing'; ar = 'الدرايفر بتاعه تالف أو ناقص' }
+$script:Str['pb.41'] = @{ en = 'The driver loaded, but the device did not start'; ar = 'الدرايفر اتحمّل بس الجهاز ماشتغلش' }
+$script:Str['pb.43'] = @{ en = 'The device stopped after it started'; ar = 'الجهاز وقف بعد ما اشتغل' }
+$script:Str['pb.45'] = @{ en = 'It is not connected right now'; ar = 'مش موصول دلوقتي' }
+$script:Str['pb.48'] = @{ en = 'Windows blocked its driver'; ar = 'ويندوز منع الدرايفر بتاعه' }
+$script:Str['pb.52'] = @{ en = 'Its driver is not signed'; ar = 'الدرايفر بتاعه مش موقّع' }
+$script:Str['status.updatesSummary'] = @{ en = '{0} updates available from Windows Update.'; ar = '{0} تحديث متاح من Windows Update.' }
+$script:Str['status.wuFailed'] = @{ en = 'Windows Update could not be searched.'; ar = 'مقدرتش أسأل Windows Update.' }
+
 
 $script:Str['rep.makeNew'] = @{ en = 'Make a new report'; ar = 'اعمل تقرير جديد' }
 $script:Str['rep.privacy'] = @{ en = 'This report is built from what Windows reports about this PC. It contains no files, no passwords and no personal documents. To keep it or send it, print it or save it as PDF from your browser.'; ar = 'التقرير ده مبني على اللي ويندوز بيقوله عن الكمبيوتر. مفيش فيه ملفات ولا باسوردات ولا مستندات شخصية. علشان تحتفظ بيه أو تبعته، اطبعه أو احفظه PDF من المتصفح.' }
@@ -2507,6 +2549,44 @@ function Get-ProblemName {
     return ''
 }
 
+function Get-StatusText {
+    # the status words we show are ours, so they follow the language. A word
+    # Windows invented that we do not know is left exactly as it came.
+    param([string]$Status)
+    $v = [string]$Status
+    if (-not $v) { return (T 'stv.unknown') }
+    if ($v -eq 'OK') { return (T 'stv.ok') }
+    if ($v -eq 'Error') { return (T 'stv.error') }
+    if ($v -eq 'Degraded') { return (T 'stv.degraded') }
+    if ($v -eq 'Disabled') { return (T 'stv.disabled') }
+    if ($v -eq 'Unknown') { return (T 'stv.unknown') }
+    return $v
+}
+
+function Get-ProblemPlain {
+    param([object]$Code)
+    $c = -1
+    try { $c = [int]$Code } catch { $c = -1 }
+    if ($c -eq 1) { return (T 'pb.1') }
+    if ($c -eq 10) { return (T 'pb.10') }
+    if ($c -eq 12) { return (T 'pb.12') }
+    if ($c -eq 14) { return (T 'pb.14') }
+    if ($c -eq 18) { return (T 'pb.18') }
+    if ($c -eq 21) { return (T 'pb.21') }
+    if ($c -eq 22) { return (T 'pb.22') }
+    if ($c -eq 24) { return (T 'pb.24') }
+    if ($c -eq 28) { return (T 'pb.28') }
+    if ($c -eq 31) { return (T 'pb.31') }
+    if ($c -eq 37) { return (T 'pb.37') }
+    if ($c -eq 39) { return (T 'pb.39') }
+    if ($c -eq 41) { return (T 'pb.41') }
+    if ($c -eq 43) { return (T 'pb.43') }
+    if ($c -eq 45) { return (T 'pb.45') }
+    if ($c -eq 48) { return (T 'pb.48') }
+    if ($c -eq 52) { return (T 'pb.52') }
+    return ''
+}
+
 function Get-DeviceState {
     param([string]$InstanceId)
 
@@ -2567,7 +2647,12 @@ function Get-DeviceState {
     if ($st['Code'] -ge 0) {
         $st['ProblemName'] = Get-ProblemName $st['Code']
         $st['CodeText'] = 'code ' + [string]$st['Code']
-        if ($st['ProblemName']) { $st['CodeText'] = [string]$st['ProblemName'] + ' (code ' + [string]$st['Code'] + ')' }
+        $plain = ''
+        try { $plain = Get-ProblemPlain $st['Code'] } catch { $plain = '' }
+        $suffix = ''
+        try { $suffix = (T-Fmt 'dev.codeSuffix' @([string]$st['Code'])) } catch { $suffix = '' }
+        if ($plain) { $st['CodeText'] = $plain + $suffix }
+        elseif ($st['ProblemName']) { $st['CodeText'] = [string]$st['ProblemName'] + $suffix }
     }
 
     # A disabled device reports status Error with code 22 and still has a driver.
@@ -5837,8 +5922,8 @@ function Get-ProblemFamilyAction {
 function Get-StatusCell {
     param([string]$Status)
     if (-not $Status) { return @{ Raw = ('<span class="dim">' + (Html-Text (T 'rep.unknown')) + '</span>') } }
-    if ($Status -eq 'OK') { return @{ Raw = '<span class="ok">OK</span>' } }
-    return @{ Raw = ('<span class="bad">' + (Html-Text $Status) + '</span>') }
+    if ($Status -eq 'OK') { return @{ Raw = '<span class="ok">' + (Html-Text (Get-StatusText 'OK')) + '</span>' } }
+    return @{ Raw = ('<span class="bad">' + (Html-Text (Get-StatusText $Status)) + '</span>') }
 }
 
 function Write-Reports {
@@ -6105,7 +6190,7 @@ function Write-Reports {
         if ($d.VendorUrl) {
             $pageCell = @{ Raw = ('<a href="' + (Html-Text $d.VendorUrl) + '" target="_blank">' + (Html-Text ([string]$d.Vendor)) + '</a>') }
         } elseif ($d.Vendor) {
-            $pageCell = [string]$d.Vendor + ' (maker)'
+            $pageCell = [string]$d.Vendor + ' (' + (T 'rep.maker') + ')'
         }
         $null = $dRows.Add(@(
             [string]$d.Name,
@@ -6882,6 +6967,12 @@ $form.ShowInTaskbar = $true
 $form.WindowState = 'Normal'
 $form.BackColor = $uiCol.bg
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+if ($arUi) {
+    # the words alone are not a mirror: the layout has to turn round too, or the
+    # eye lands on empty space on the wrong side
+    try { $form.RightToLeft = 'Yes' } catch { }
+    try { $form.RightToLeftLayout = $true } catch { }
+}
 
 $iconPath = Get-AppIconPath
 if ($iconPath) {
@@ -7051,7 +7142,16 @@ $script:UiBuilt = @{}
 # ---- devices: the two cards
 $tabDevices = $script:UiPanels['devices']
 
-$grpUpdates = New-UiCard -Title (T 'grp.updates').Trim() -X 0 -Y 0 -W 948 -H 200
+$lblDevSummary = New-Object System.Windows.Forms.Label
+$lblDevSummary.Text = (T 'dev.sumNone')
+$lblDevSummary.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
+$lblDevSummary.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+$lblDevSummary.Location = New-Object System.Drawing.Point(2, 2)
+$lblDevSummary.Size = New-Object System.Drawing.Size(944, 20)
+if ($arUi) { $lblDevSummary.TextAlign = 'MiddleRight' }
+$tabDevices.Controls.Add($lblDevSummary)
+
+$grpUpdates = New-UiCard -Title (T 'grp.updates').Trim() -X 0 -Y 26 -W 948 -H 200
 $tabDevices.Controls.Add($grpUpdates)
 
 $lvUpdates = New-Object System.Windows.Forms.ListView
@@ -7086,7 +7186,7 @@ $lblHint.Location = New-Object System.Drawing.Point(304, 156)
 $lblHint.AutoSize = $true
 $grpUpdates.Controls.Add($lblHint)
 
-$grpDevices = New-UiCard -Title (T 'grp.devices').Trim() -X 0 -Y 212 -W 948 -H 300
+$grpDevices = New-UiCard -Title (T 'grp.devices').Trim() -X 0 -Y 238 -W 948 -H 290
 $tabDevices.Controls.Add($grpDevices)
 
 $lblFilter = New-Object System.Windows.Forms.Label
@@ -7113,7 +7213,8 @@ $lblDevHint = New-Object System.Windows.Forms.Label
 $lblDevHint.Text = (T 'hint.rightClick')
 $lblDevHint.ForeColor = $uiCol.muted
 $lblDevHint.Location = New-Object System.Drawing.Point(508, 45)
-$lblDevHint.AutoSize = $true
+$lblDevHint.Size = New-Object System.Drawing.Size(250, 18)
+$lblDevHint.Visible = $false
 $grpDevices.Controls.Add($lblDevHint)
 
 $btnBackup = New-UiButton -Text (T 'btn.backup') -X 774 -Y 40 -W 158 -H 26
@@ -7182,7 +7283,7 @@ $repCard.Controls.Add($btnReport)
 $btnFolder = New-UiButton -Text (T 'rep.openFolder') -X 226 -Y 124 -W 190 -H 32
 $repCard.Controls.Add($btnFolder)
 
-$btnClose = New-UiButton -Text (T 'btn.close') -X 426 -Y 124 -W 110 -H 32 -Quiet
+$btnClose = New-UiButton -Text (T 'btn.close') -X 426 -Y 124 -W 110 -H 32
 $repCard.Controls.Add($btnClose)
 
 # ---- footer: what the program is doing, and the buttons that go with it
@@ -7265,6 +7366,24 @@ function Set-MainTab {
         } catch { }
         try { $script:UiPanels[$k].Visible = $on } catch { }
     }
+    # a status line from the last screen must not sit on this one
+    try { $lblStatus.Text = '' } catch { }
+    try {
+        if ($Key -eq 'report') {
+            Update-ReportTabLine
+            $btnScan.BackColor = [System.Drawing.Color]::White
+            $btnScan.ForeColor = [System.Drawing.Color]::FromArgb(17, 24, 39)
+            $btnScan.FlatAppearance.BorderSize = 1
+            $btnScan.FlatAppearance.BorderColor = [System.Drawing.Color]::FromArgb(215, 219, 224)
+            $btnScan.Font = New-Object System.Drawing.Font('Segoe UI', 9)
+        } else {
+            $btnScan.BackColor = [System.Drawing.Color]::FromArgb(37, 99, 235)
+            $btnScan.ForeColor = [System.Drawing.Color]::White
+            $btnScan.FlatAppearance.BorderSize = 0
+            $btnScan.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+        }
+    } catch { }
+
     # a screen is built the first time its tab is opened, and never again unless
     # it failed; a failure shows a fallback in the tab, not a dead window
     if ($script:UiEmbed.ContainsKey($Key)) {
@@ -8133,7 +8252,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                     foreach ($one in @($tech)) { $null = $lines.Add([string]$one) }
                 }
             }
-            if ($lines.Count -eq 0) { $null = $lines.Add('no technical details were recorded for this check') }
+            if ($lines.Count -eq 0) { $null = $lines.Add((T 'ui.noTech')) }
             $text = (@($lines) -join "`r`n")
             [System.Windows.Forms.Clipboard]::SetText($text)
             Log-Line ('technical details copied: ' + (@($lines).Count) + ' line(s)')
@@ -8787,6 +8906,37 @@ function Set-Ready {
     Update-InstallButton
 }
 
+function Update-DevicesSummary {
+    try {
+        $n = 0
+        $bad = 0
+        $up = 0
+        try { $n = @($S['Devices']).Count } catch { $n = 0 }
+        foreach ($d in @($S['Devices'])) {
+            if ($d.Status -and [string]$d.Status -ne 'OK') { $bad = $bad + 1 }
+        }
+        try { $up = @($S['Updates']).Count } catch { $up = 0 }
+        if ($n -le 0) { $lblDevSummary.Text = (T 'dev.sumNone'); return }
+        $lblDevSummary.Text = (T-Fmt 'dev.summary' @([string]$n, [string]$bad, [string]$up))
+    } catch { }
+}
+
+function Update-ReportTabLine {
+    try {
+        $dir = [string]$S['OutDir']
+        $last = $null
+        if ($dir -and (Test-Path -LiteralPath $dir)) {
+            $last = Get-ChildItem -LiteralPath $dir -Filter '*.html' -ErrorAction SilentlyContinue |
+                    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        }
+        if ($null -ne $last) {
+            $lblRepPath.Text = (T-Fmt 'rep.lastOne' @([string]$last.LastWriteTime.ToString('yyyy-MM-dd HH:mm')))
+        } else {
+            $lblRepPath.Text = (T 'rep.noneYet')
+        }
+    } catch { }
+}
+
 function Update-InstallButton {
     $n = 0
     foreach ($it in $lvUpdates.Items) {
@@ -8860,7 +9010,7 @@ function Fill-DeviceList {
 
         $shown = $shown + 1
         # a row that is flagged says why, on the row, in a few words
-        $statusCell = [string]$d.Status
+        $statusCell = (Get-StatusText ([string]$d.Status))
         $why = ''
         try { $why = [string]$d.CodeText } catch { $why = '' }
         if (-not $why -and $withUpdate.ContainsKey([string]$d.Name)) { $why = (T 'dev.whyUpdate') }
@@ -8879,6 +9029,7 @@ function Fill-DeviceList {
 
     $lvDevices.EndUpdate()
     $S['Shown'] = $shown
+    try { Update-DevicesSummary } catch { }
 }
 
 function Start-WorkerProcess {
@@ -9063,7 +9214,9 @@ function Apply-SearchResult {
         $it = New-Object System.Windows.Forms.ListViewItem('')
         $null = $it.SubItems.Add($title)
         $null = $it.SubItems.Add([string]$rec.Version)
-        $null = $it.SubItems.Add([string]$rec.SizeText)
+        $sizeCell = [string]$rec.SizeText
+        if (Test-ArabicMode) { $sizeCell = (Format-BidiWhole $sizeCell) }
+        $null = $it.SubItems.Add($sizeCell)
         $null = $it.SubItems.Add([string]$rec.DeviceName)
         $it.Tag = $rec
         $null = $lvUpdates.Items.Add($it)
@@ -9083,12 +9236,12 @@ function Apply-SearchResult {
     if ($n -gt 0) {
         $btnAll.Text = (T 'btn.selectAll')
         Set-Ready (T-Fmt 'status.updatesAvailable' @([string]$n))
-        $lblSummary.Text = [string]$n + ' update(s) available from Windows Update.'
+        $lblSummary.Text = (T-Fmt 'status.updatesSummary' @([string]$n))
     } elseif ([bool]$Data.ok) {
         Set-Ready (T 'status.noUpdates')
         $lblSummary.Text = (T 'status.noUpdatesLong')
     } else {
-        $msg = 'Windows Update could not be searched.'
+        $msg = (T 'status.wuFailed')
         if ($Data.error) { $msg = $msg + ' ' + [string]$Data.error }
         Set-Ready $msg
         $lblSummary.Text = (T 'status.wuFailedSummary')
@@ -10084,7 +10237,7 @@ function Invoke-ElevatedFix {
         $json = $Payload | ConvertTo-Json -Depth 6
         [System.IO.File]::WriteAllText($pick, $json, (New-Object System.Text.UTF8Encoding($false)))
     } catch {
-        return @{ ok = $false; detail = 'The step could not be prepared: ' + $_.Exception.Message; results = @() }
+        return @{ ok = $false; detail = (T-Fmt 'fix.errPrepare' @([string]$_.Exception.Message)); results = @() }
     }
 
     $launch = Get-WorkerLaunch -Task 'DeviceFix' -OutPath $out -PicksPath $pick
@@ -10109,8 +10262,8 @@ function Invoke-ElevatedFix {
     } catch {
         $code = 0
         try { $code = [int]$_.Exception.NativeErrorCode } catch { $code = 0 }
-        $why = 'The administrator prompt was refused, so nothing was changed.'
-        if ($code -ne 1223) { $why = 'The step could not start: ' + $_.Exception.Message }
+        $why = (T 'fix.errRefused')
+        if ($code -ne 1223) { $why = (T-Fmt 'fix.errStart' @([string]$_.Exception.Message)) }
         Log-Line ('device fix: ' + $why)
         return @{ ok = $false; detail = $why; results = @() }
     }
@@ -10138,7 +10291,7 @@ function Invoke-ElevatedFix {
     try { Remove-Item -LiteralPath $pick -Force -ErrorAction SilentlyContinue } catch { }
 
     if ($null -eq $data) {
-        return @{ ok = $false; detail = 'The step finished but wrote no result. Open the log for the detail.'; results = @() }
+        return @{ ok = $false; detail = (T 'fix.errNoResult'); results = @() }
     }
 
     Merge-WorkerLog $data
@@ -10176,7 +10329,7 @@ function Show-FixPanel {
     $f.Controls.Add($lName)
 
     $lCode = New-Object System.Windows.Forms.Label
-    $codeText = [string]$st['Class'] + '   ' + (T 'fix.statusWord') + ' ' + [string]$st['Status']
+    $codeText = [string]$st['Class'] + '   ' + (T 'fix.statusWord') + ' ' + (Get-StatusText ([string]$st['Status']))
     if ($st['CodeText']) { $codeText = $codeText + '   ' + [string]$st['CodeText'] }
     $lCode.Text = $codeText
     $lCode.Location = New-Object System.Drawing.Point(18, 42)
@@ -10637,12 +10790,12 @@ $lvDevices.Add_DoubleClick({
 
 $menuDev.Add_Opening({
     try {
-        $txt = 'Open the official driver page'
+        $txt = (T 'menu.page')
         if ($lvDevices.SelectedItems.Count -gt 0) {
             $d = $lvDevices.SelectedItems[0].Tag
             if ($d.Vendor) {
-                if ($d.VendorUrl) { $txt = 'Open the ' + [string]$d.Vendor + ' driver page' }
-                else { $txt = 'Where does the ' + [string]$d.Vendor + ' driver come from?' }
+                if ($d.VendorUrl) { $txt = (T-Fmt 'menu.pageVendor' @([string]$d.Vendor)) }
+                else { $txt = (T-Fmt 'menu.pageWhere' @([string]$d.Vendor)) }
             }
         }
         $miPage.Text = $txt

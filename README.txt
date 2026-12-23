@@ -1,4 +1,4 @@
-﻿PC Care 1.19.2
+﻿PC Care 1.20.0
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,27 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.20.0
+- The Arabic window is mirrored, not only translated: the layout turns round
+  with the language, so the logo, the tabs and the buttons sit on the right and
+  the eye starts where it should. Until now only the words were Arabic.
+- One line above the cards says the state of the machine: how many devices,
+  how many need attention, how many updates are waiting.
+- The status line in the footer is cleared when you change tab, so nothing from
+  the last screen sits on this one. The Report tab says when the last report was
+  made, or that none has been made yet.
+- One solid blue button per screen: on the Report tab the scan button is plain,
+  so Make a new report is the only primary there.
+- The device status words are ours, so they are Arabic in the Arabic build:
+  سليم, محتاج تدخل, متوقف, and the reason carries the code. Device names and the
+  Windows Update titles stay exactly as Windows gives them, because translating
+  them would make them impossible to find again.
+- A problem code now reads in words, not as CM_PROB_DISABLED: "It is turned off
+  (code 22)".
+- Two sentences that were still English are Arabic now: the updates summary and
+  the failed-search line, and the right-click menu items.
+- The sizes read 84 MB in Arabic, not MB 84.
 
 What is new in 1.19.2
 - The device list lost its "Class" column. SCSIAdapter and MEDIA tell a person
