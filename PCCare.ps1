@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.8
+  PC Care 1.21.9
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -41,7 +41,12 @@ param(
 
     # Render mode only: also ask Windows Update for updates before drawing the
     # devices tab. Off by default, because it needs the network and is slow.
-    [switch]$RenderScan
+    [switch]$RenderScan,
+
+    # Render mode only: draw the screen the way it looks when Windows answers
+    # the device query with nothing at all. The real query is skipped, so the
+    # empty state can be photographed on a machine that has devices.
+    [switch]$RenderEmptyDevices
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -65,11 +70,12 @@ $script:RenderMode = ($Mode -eq 'Render')
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
+$script:RenderEmptyDevices = [bool]$RenderEmptyDevices
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.8'
+$ScriptVersion = '1.21.9'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -1755,6 +1761,16 @@ function Get-SystemFacts {
 }
 
 function Get-Inventory {
+    if ($script:RenderMode -and $script:RenderEmptyDevices) {
+        # the empty state is drawn by the same code as always; only the answer
+        # is different, so what gets photographed is the real screen
+        Set-ReadState 'signed' 'ok 0'
+        Set-ReadState 'entities' 'ok 0'
+        Set-ReadState 'present' 'ok 0'
+        Log-Line 'render: the device list was forced empty on purpose (-RenderEmptyDevices)'
+        return ,@()
+    }
+
     $signedMap = @{}
     $rows = @()
     try {
@@ -11921,6 +11937,13 @@ function Invoke-RenderShots {
     # ---- can this session show a window at all? A runner may not have a
     # desktop in front of it. Showing is the truest test; if it is refused,
     # creating the controls without a window is enough for a draw.
+    # The picture must be the client area and nothing else. A form drawn to a
+    # bitmap brings its caption and border with it, so a bitmap the size of the
+    # client area cut the bottom strip off every picture taken so far. With no
+    # border, the window is exactly its client area.
+    try { $form.FormBorderStyle = 'None' } catch { }
+    try { $form.PerformLayout() } catch { }
+
     $built = $false
     try {
         $form.Show()
@@ -11953,6 +11976,9 @@ function Invoke-RenderShots {
     }
 
     try { $facts['dpi'] = [string]$form.DeviceDpi } catch { }
+    try { $facts['formSize'] = ([string]$form.Width + 'x' + [string]$form.Height) } catch { }
+    try { $facts['clientSize'] = ([string]$form.ClientSize.Width + 'x' + [string]$form.ClientSize.Height) } catch { }
+    Log-Line ('render: window ' + [string]$facts['formSize'] + ', client ' + [string]$facts['clientSize'] + ', border ' + [string]$form.FormBorderStyle)
     try { $form.PerformLayout() } catch { }
     & $pump 700
 

@@ -5,6 +5,10 @@ name: render-window
 # different program. This one asks the form itself to draw, on a machine with
 # nobody sitting in front of it.
 #
+# Each language is drawn twice: once from what the machine really reports, and
+# once with -RenderEmptyDevices, which makes the device read return nothing so
+# the empty branch draws its explanation. The two sets go to separate folders.
+#
 # Exit codes from the render, so a failure says which failure it was:
 #   0  four pictures, all drawn
 #   2  the window could not be built in that session
@@ -29,13 +33,14 @@ concurrency:
 
 jobs:
   render:
-    name: render (${{ matrix.lang }})
+    name: render (${{ matrix.lang }} ${{ matrix.shot }})
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         lang: [en, ar]
+        shot: [real, empty]
     steps:
       - uses: actions/checkout@v4
 
@@ -67,17 +72,17 @@ jobs:
         env:
           RENDER_SCRIPT: ${{ steps.find.outputs.path }}
           LANG_CODE: ${{ matrix.lang }}
+          SHOT: ${{ matrix.shot }}
           DO_SCAN: ${{ github.event.inputs.render_scan }}
         run: |
-          $out = Join-Path $env:GITHUB_WORKSPACE ("renders\" + $env:LANG_CODE)
+          $out = Join-Path $env:GITHUB_WORKSPACE ("renders\" + $env:LANG_CODE + "\" + $env:SHOT)
           Write-Host ("output folder: " + $out)
-          # named parameters, written out: an array splat of '-Mode','Render'
-          # was bound positionally and failed ValidateSet on the first run
-          if ($env:DO_SCAN -eq 'true') {
-            & $env:RENDER_SCRIPT -Mode Render -Lang $env:LANG_CODE -RenderOut $out -RenderScan
-          } else {
-            & $env:RENDER_SCRIPT -Mode Render -Lang $env:LANG_CODE -RenderOut $out
-          }
+          # parameters go in by name, through a hashtable. An array of
+          # '-Mode','Render' was bound positionally and failed ValidateSet.
+          $renderArgs = @{ Mode = 'Render'; Lang = $env:LANG_CODE; RenderOut = $out }
+          if ($env:SHOT -eq 'empty') { $renderArgs['RenderEmptyDevices'] = $true }
+          if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
+          & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE
           Write-Host ("render exit code: " + $code)
           # the program's own log goes with the pictures: it says what the
@@ -97,10 +102,10 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: pc-care-window-${{ matrix.lang }}
+          name: pc-care-window-${{ matrix.lang }}-${{ matrix.shot }}
           path: |
-            renders/${{ matrix.lang }}/*.png
-            renders/${{ matrix.lang }}/render-summary.json
-            renders/${{ matrix.lang }}/PCCare.log
+            renders/${{ matrix.lang }}/${{ matrix.shot }}/*.png
+            renders/${{ matrix.lang }}/${{ matrix.shot }}/render-summary.json
+            renders/${{ matrix.lang }}/${{ matrix.shot }}/PCCare.log
           if-no-files-found: warn
           retention-days: 30
