@@ -1,0 +1,102 @@
+name: render-window
+
+# Draws the real PC Care window on a Windows machine and keeps the pictures.
+# Every other check in this project looks at a copy of the window drawn by a
+# different program. This one asks the form itself to draw, on a machine with
+# nobody sitting in front of it.
+#
+# Exit codes from the render, so a failure says which failure it was:
+#   0  four pictures, all drawn
+#   2  the window could not be built in that session
+#   3  the window was built but a picture came out blank
+#   4  the render stopped with an error
+
+on:
+  workflow_dispatch:
+    inputs:
+      render_scan:
+        description: 'Also ask Windows Update for updates before drawing the devices tab (slow, needs the network)'
+        type: boolean
+        default: false
+  push:
+    paths:
+      - '**/PCCare.ps1'
+      - '.github/workflows/render-window.yml'
+
+concurrency:
+  group: render-window-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render:
+    name: render (${{ matrix.lang }})
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, ar]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: find the script
+        id: find
+        shell: powershell
+        run: |
+          $s = Get-ChildItem -Path . -Filter PCCare.ps1 -Recurse -File | Select-Object -First 1
+          if (-not $s) { Write-Host '::error::PCCare.ps1 is not in this checkout'; exit 1 }
+          Write-Host ("script: " + $s.FullName)
+          ("path=" + $s.FullName) >> $env:GITHUB_OUTPUT
+          $m = Select-String -Path $s.FullName -Pattern "ScriptVersion\s*=\s*'([0-9.]+)'" | Select-Object -First 1
+          if ($m) {
+            $v = $m.Matches[0].Groups[1].Value
+            Write-Host ("version: " + $v)
+            ("version=" + $v) >> $env:GITHUB_OUTPUT
+          }
+
+      - name: say what this machine is
+        shell: powershell
+        run: |
+          Write-Host ("powershell: " + $PSVersionTable.PSVersion.ToString())
+          Write-Host ("os: " + [Environment]::OSVersion.VersionString)
+          Write-Host ("user interactive: " + [Environment]::UserInteractive)
+          Write-Host ("session: " + (Get-Process -Id $PID).SessionId)
+
+      - name: draw the window
+        shell: powershell
+        env:
+          RENDER_SCRIPT: ${{ steps.find.outputs.path }}
+          LANG_CODE: ${{ matrix.lang }}
+          DO_SCAN: ${{ github.event.inputs.render_scan }}
+        run: |
+          $out = Join-Path $env:GITHUB_WORKSPACE ("renders\" + $env:LANG_CODE)
+          Write-Host ("output folder: " + $out)
+          $renderArgs = @('-Mode', 'Render', '-Lang', $env:LANG_CODE, '-RenderOut', $out)
+          if ($env:DO_SCAN -eq 'true') { $renderArgs = $renderArgs + '-RenderScan' }
+          & $env:RENDER_SCRIPT @renderArgs
+          $code = $LASTEXITCODE
+          Write-Host ("render exit code: " + $code)
+          # the program's own log goes with the pictures: it says what the
+          # session looked like from inside the program
+          foreach ($p in @((Join-Path $env:GITHUB_WORKSPACE 'PCCare.log'), (Join-Path $env:LOCALAPPDATA 'PCCare\PCCare.log'))) {
+            if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination (Join-Path $out 'PCCare.log') -Force }
+          }
+          if (Test-Path (Join-Path $out 'render-summary.json')) {
+            Write-Host '--- render-summary.json ---'
+            Get-Content (Join-Path $out 'render-summary.json') -Raw | Write-Host
+            Write-Host '--- end ---'
+          }
+          if ($code -ne 0) { Write-Host ("::error::the render exited with " + $code) }
+          exit $code
+
+      - name: keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-care-window-${{ matrix.lang }}
+          path: |
+            renders/${{ matrix.lang }}/*.png
+            renders/${{ matrix.lang }}/render-summary.json
+            renders/${{ matrix.lang }}/PCCare.log
+          if-no-files-found: warn
+          retention-days: 30
