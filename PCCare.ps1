@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.0
+  PC Care 1.21.1
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.0'
+$ScriptVersion = '1.21.1'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -436,7 +436,7 @@ function Test-ArabicMode { return ($script:Lang -eq 'ar') }
 $script:Str['vd.ok'] = @{ en = 'Everything looks fine'; ar = 'كل حاجة باينة سليمة' }
 $script:Str['vd.warn'] = @{ en = '{0} things worth a look'; ar = '{0} حاجات تستاهل نظرة' }
 $script:Str['vd.warn1'] = @{ en = 'One thing worth a look'; ar = 'حاجة واحدة تستاهل نظرة' }
-$script:Str['vd.warn2'] = @{ en = 'Two things worth a look'; ar = 'حاجتين تستاهلوا نظرة' }
+$script:Str['vd.warn2'] = @{ en = 'Two things worth a look'; ar = 'حاجتين تستاهل نظرة' }
 $script:Str['vd.bad'] = @{ en = '{0} things need attention'; ar = '{0} حاجات محتاجة تدخل' }
 $script:Str['vd.bad1'] = @{ en = 'One thing needs attention'; ar = 'حاجة واحدة محتاجة تدخل' }
 $script:Str['vd.bad2'] = @{ en = 'Two things need attention'; ar = 'حاجتين محتاجين تدخل' }

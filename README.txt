@@ -1,4 +1,4 @@
-﻿PC Care 1.21.0
+﻿PC Care 1.21.1
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,11 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.1
+- One Arabic line fixed: the banner for two problems said "حاجتين تستاهلوا نظرة",
+  where the verb did not agree with its subject. It says "حاجتين تستاهل نظرة".
+  Nothing else changed.
 
 What is new in 1.21.0
 - The check remembers itself. After each health check a small file is kept
