@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.4
+  PC Care 1.21.6
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -69,7 +69,7 @@ $script:RenderScan = [bool]$RenderScan
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.4'
+$ScriptVersion = '1.21.6'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -87,7 +87,8 @@ $script:LogRole = 'gui'
 $script:Lang = 'en'
 $script:Str = @{
 
-    'app.subtitle'            = @{ en = 'Devices, drivers and fixes for this PC   ·   version {0}'; ar = 'الأجهزة والدرايفرات وإصلاحها على الكمبيوتر ده   ·   نسخة {0}' }
+    'app.subtitle'            = @{ en = 'Devices, drivers and fixes for this PC'; ar = 'الأجهزة والدرايفرات وإصلاحها على الكمبيوتر ده' }
+    'app.version'             = @{ en = 'version {0}'; ar = 'نسخة {0}' }
     'app.machine'             = @{ en = ''; ar = '' }
 
     'btn.scan'                = @{ en = 'Start scan'; ar = 'ابدأ الفحص' }
@@ -314,11 +315,17 @@ function Initialize-Language {
 
 # =====================================================================
 # Arabic and Latin in one line. Every Latin or numeric token inside an
-# Arabic sentence is wrapped in an isolate (U+2066 ... U+2069), so the
-# token keeps its own direction: a stop code never splits, and a bracket
-# stays on the side it belongs to. Applied where the text is read, not
-# at each place it is shown, so it holds for every string and every
-# value that gets interpolated into one.
+# Arabic sentence is marked with a left-to-right mark (U+200E) on each side,
+# so the token keeps its own direction: a stop code never splits, and a
+# bracket stays on the side it belongs to. Applied where the text is read,
+# not at each place it is shown, so it holds for every string and every value
+# that gets interpolated into one.
+#
+# The mark is U+200E and not an isolate (U+2066 / U+2069): this window is
+# drawn by GDI, which does not know the isolate characters and draws each of
+# them as a visible empty box. Every number in an Arabic line came out
+# surrounded by two boxes that overlapped the words beside them. U+200E is a
+# real character in every font, has no width, and does the same job.
 # =====================================================================
 function Format-BidiText {
     param([string]$Text)
@@ -342,10 +349,9 @@ function Format-BidiWhole {
 
     if (-not $Text) { return $Text }
     if ($script:Lang -ne 'ar') { return $Text }
-    $LRI = [char]0x2066
-    $PDI = [char]0x2069
-    $clean = ([string]$Text).Replace([string]$LRI, '').Replace([string]$PDI, '')
-    return ([string]$LRI + $clean + [string]$PDI)
+    $LRM = [char]0x200E
+    $clean = ([string]$Text).Replace([string]$LRM, '').Replace([string][char]0x2066, '').Replace([string][char]0x2069, '')
+    return ([string]$LRM + $clean + [string]$LRM)
 }
 
 function Format-BidiRun {
@@ -356,9 +362,8 @@ function Format-BidiRun {
     # be written into an English line, where they are noise, not direction.
     if ($script:Lang -ne 'ar') { return $Text }
 
-    $LRI = [char]0x2066
-    $PDI = [char]0x2069
-    $s = $Text.Replace([string]$LRI, '').Replace([string]$PDI, '')
+    $LRM = [char]0x200E
+    $s = $Text.Replace([string]$LRM, '').Replace([string][char]0x2066, '').Replace([string][char]0x2069, '')
     $n = $s.Length
     if ($n -eq 0) { return $s }
 
@@ -422,7 +427,17 @@ function Format-BidiRun {
         }
 
         if ($start -ge 0 -and $end -ge $start) {
-            $null = $sb.Append($LRI).Append($s.Substring($start, $end - $start + 1)).Append($PDI)
+            # The space between an Arabic word and a Latin one is the one place
+            # where the reordering can eat the gap: a plain space there is
+            # whitespace at the end of the Arabic run, and the renderer is free
+            # to move it to the end of the line, which runs the two words into
+            # each other ("إصلاحWindows Update"). A no-break space is not
+            # whitespace to that rule, so the gap stays where it was written.
+            if ($start -gt 0 -and $s[$start - 1] -eq ' ' -and $sb.Length -gt 0 -and $sb[$sb.Length - 1] -eq ' ') {
+                $null = $sb.Remove($sb.Length - 1, 1)
+                $null = $sb.Append([char]0x00A0)
+            }
+            $null = $sb.Append($LRM).Append($s.Substring($start, $end - $start + 1)).Append($LRM)
             $i = $end + 1
         } else {
             $null = $sb.Append($c)
@@ -903,6 +918,7 @@ $script:Str['bk.notAttemptedReason'] = @{ en = 'Restore point not attempted: {0}
 $script:Str['diag.title'] = @{ en = 'Health check'; ar = 'فحص الصحة' }
 $script:Str['diag.run'] = @{ en = 'Run the check'; ar = 'ابدأ الفحص' }
 $script:Str['diag.working'] = @{ en = 'Reading the disks, the battery, the memory and the System log...'; ar = 'بيقرا الأقراص والبطارية والرام ولوج النظام...' }
+$script:Str['diag.workingWhy'] = @{ en = 'The cards appear here as soon as the numbers are read. This usually takes a few seconds.'; ar = 'الكروت بتظهر هنا أول ما الأرقام تتقرا. عادةً بياخد كام ثانية.' }
 $script:Str['diag.readOnly'] = @{ en = 'Everything here is read-only. Nothing is changed, deleted or installed.'; ar = 'كل اللي هنا قراءة بس. مفيش أي حاجة بتتغير أو بتتمسح أو بتتثبت.' }
 $script:Str['diag.disks'] = @{ en = 'Disks'; ar = 'الأقراص' }
 $script:Str['diag.battery'] = @{ en = 'Battery'; ar = 'البطارية' }
@@ -7315,7 +7331,9 @@ function New-UiCard {
         $t.Location = New-Object System.Drawing.Point(16, 12)
         $t.Size = New-Object System.Drawing.Size(($W - 32), 22)
         $t.TextAlign = 'MiddleLeft'
-        if ($arUi) { $t.TextAlign = 'MiddleRight' }
+        # in a right-to-left control WinForms mirrors the alignment, so the
+        # value that puts the text on the right is MiddleLeft, not MiddleRight
+        if ($arUi) { $t.TextAlign = 'MiddleLeft' }
         $c.Controls.Add($t)
     }
     if ($Note) {
@@ -7392,6 +7410,13 @@ $header = New-Object System.Windows.Forms.Panel
 $header.Location = New-Object System.Drawing.Point(0, 0)
 $header.Size = New-Object System.Drawing.Size(980, 64)
 $header.BackColor = [System.Drawing.Color]::White
+# The header is a panel of absolutely placed parts, so it has to be told to
+# mirror itself: without this the Arabic header keeps the logo and the title on
+# the left while the rest of the window turns round.
+if ($arUi) {
+    try { $header.RightToLeft = 'Yes' } catch { }
+    try { $header.RightToLeftLayout = $true } catch { }
+}
 $form.Controls.Add($header)
 
 $headerLine = New-Object System.Windows.Forms.Panel
@@ -7434,12 +7459,37 @@ $lblTitle.AutoSize = $true
 $header.Controls.Add($lblTitle)
 
 $lblSub = New-Object System.Windows.Forms.Label
-$lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion))
+$lblSub.Text = (T 'app.subtitle')
 $lblSub.ForeColor = $uiCol.muted
 $lblSub.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lblSub.Location = New-Object System.Drawing.Point(65, 34)
 $lblSub.AutoSize = $true
 $header.Controls.Add($lblSub)
+
+# the build number is its own label, with its own room, so it can never be
+# drawn over the sentence: it follows the end of the sentence in either
+# direction, which in the mirrored header means to its left
+$lblVersion = New-Object System.Windows.Forms.Label
+$lblVersion.Text = (T-Fmt 'app.version' @($ScriptVersion))
+$lblVersion.ForeColor = $uiCol.muted
+$lblVersion.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
+$lblVersion.AutoSize = $true
+$lblVersion.Location = New-Object System.Drawing.Point(470, 34)
+$header.Controls.Add($lblVersion)
+
+$placeVersion = {
+    try {
+        $x = [int]$lblSub.Right + 12
+        if ($arUi) { $x = [int]$lblSub.Left - 12 - [int]$lblVersion.Width }
+        # only when it moves, or laying the label out would ask for another
+        # layout for ever
+        if ([int]$lblVersion.Left -ne $x) {
+            $lblVersion.Location = New-Object System.Drawing.Point($x, 34)
+        }
+    } catch { }
+}
+$header.Add_Resize({ try { & $placeVersion } catch { } })
+$header.Add_Layout({ try { & $placeVersion } catch { } })
 
 $lblMachine = New-Object System.Windows.Forms.Label
 $lblMachine.Text = ''
@@ -7471,6 +7521,9 @@ $btnDownload.BackColor = [System.Drawing.Color]::FromArgb(232, 245, 236)
 $btnDownload.ForeColor = [System.Drawing.Color]::FromArgb(15, 122, 62)
 $btnDownload.Visible = $false
 $header.Controls.Add($btnDownload)
+
+$null = $header.PerformLayout()
+& $placeVersion
 
 # ---- the tab strip
 $tabStrip = New-Object System.Windows.Forms.Panel
@@ -7551,7 +7604,7 @@ $lblDevSummary.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblDevSummary.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblDevSummary.Location = New-Object System.Drawing.Point(2, 2)
 $lblDevSummary.Size = New-Object System.Drawing.Size(944, 20)
-if ($arUi) { $lblDevSummary.TextAlign = 'MiddleRight' }
+if ($arUi) { $lblDevSummary.TextAlign = 'MiddleLeft' }
 $tabDevices.Controls.Add($lblDevSummary)
 
 $grpUpdates = New-UiCard -Title (T 'grp.updates').Trim() -X 0 -Y 26 -W 948 -H 200
@@ -7574,6 +7627,8 @@ $null = $lvUpdates.Columns.Add((T 'col.version'), 90)
 $null = $lvUpdates.Columns.Add((T 'col.size'), 70)
 $null = $lvUpdates.Columns.Add((T 'col.deviceOnPc'), 226)
 $grpUpdates.Controls.Add($lvUpdates)
+$lvUpdates.Add_HandleCreated({ try { Fit-ListColumns $lvUpdates } catch { } })
+$lvUpdates.Add_Resize({ try { Fit-ListColumns $lvUpdates } catch { } })
 
 $btnInstall = New-UiButton -Text (T 'btn.install') -X 16 -Y 148 -W 160 -H 30 -Primary
 $grpUpdates.Controls.Add($btnInstall)
@@ -7639,6 +7694,9 @@ $null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
 $null = $lvDevices.Columns.Add((T 'col.date'), 90)
 $null = $lvDevices.Columns.Add((T 'col.provider'), 136)
 $grpDevices.Controls.Add($lvDevices)
+$lvDevices.Add_HandleCreated({ try { Fit-ListColumns $lvDevices } catch { } })
+$lvDevices.Add_Resize({ try { Fit-ListColumns $lvDevices } catch { } })
+$lvDevices.Add_ItemChecked({ try { Fit-ListColumns $lvDevices } catch { } })
 
 $menuDev = New-Object System.Windows.Forms.ContextMenuStrip
 $miFix = New-Object System.Windows.Forms.ToolStripMenuItem
@@ -7682,7 +7740,7 @@ $lblRepLine.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblRepLine.Location = New-Object System.Drawing.Point(16, 44)
 $lblRepLine.Size = New-Object System.Drawing.Size(900, 40)
 $lblRepLine.TextAlign = 'TopLeft'
-if ($arUi) { $lblRepLine.TextAlign = 'TopRight' }
+if ($arUi) { $lblRepLine.TextAlign = 'TopLeft' }
 $repCard.Controls.Add($lblRepLine)
 
 $lblRepPath = New-Object System.Windows.Forms.Label
@@ -7721,7 +7779,7 @@ $lblStatus.ForeColor = [System.Drawing.Color]::FromArgb(55, 65, 81)
 $lblStatus.Font = New-Object System.Drawing.Font('Segoe UI', 9)
 $lblStatus.Location = New-Object System.Drawing.Point(20, 10)
 $lblStatus.Size = New-Object System.Drawing.Size(420, 18)
-if ($arUi) { $lblStatus.TextAlign = 'MiddleRight' }
+if ($arUi) { $lblStatus.TextAlign = 'MiddleLeft' }
 $footer.Controls.Add($lblStatus)
 
 $lblSummary = New-Object System.Windows.Forms.Label
@@ -7730,7 +7788,7 @@ $lblSummary.ForeColor = $uiCol.muted
 $lblSummary.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
 $lblSummary.Location = New-Object System.Drawing.Point(20, 30)
 $lblSummary.Size = New-Object System.Drawing.Size(420, 18)
-if ($arUi) { $lblSummary.TextAlign = 'MiddleRight' }
+if ($arUi) { $lblSummary.TextAlign = 'MiddleLeft' }
 $footer.Controls.Add($lblSummary)
 
 $bar = New-Object System.Windows.Forms.ProgressBar
@@ -7884,7 +7942,9 @@ Set-MainTab -Key 'devices'
 function Apply-Language {
     # Re-reads every visible label from the table. Called at startup and again
     # the moment the language is changed, so the two never mix.
-    try { $lblSub.Text = (T-Fmt 'app.subtitle' @($ScriptVersion)) } catch { }
+    try { $lblSub.Text = (T 'app.subtitle') } catch { }
+    try { $lblVersion.Text = (T-Fmt 'app.version' @($ScriptVersion)) } catch { }
+    try { & $placeVersion } catch { }
     try { $btnScan.Text = (T 'btn.scan') } catch { }
     try { $btnStop.Text = (T 'btn.stop') } catch { }
     try { $grpUpdates.Controls[0].Text = (T 'grp.updates').Trim() } catch { }
@@ -8186,7 +8246,7 @@ $null = $head.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Wi
         $lt.AutoSize = $false
         $lt.Dock = 'Fill'
         $lt.TextAlign = 'MiddleLeft'
-        if ($ar) { $lt.TextAlign = 'MiddleRight' }
+        if ($ar) { $lt.TextAlign = 'MiddleLeft' }
         $lt.Margin = New-Object System.Windows.Forms.Padding((& $px 4), 0, (& $px 10), 0)
         $head.Controls.Add($lt, 1, 0)
 
@@ -8258,7 +8318,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
                 $lc.AutoSize = $false
                 $lc.Size = New-Object System.Drawing.Size((& $px 126), (& $px 18))
                 $lc.TextAlign = 'MiddleLeft'
-                if ($ar) { $lc.TextAlign = 'MiddleRight' }
+                if ($ar) { $lc.TextAlign = 'MiddleLeft' }
                 $lc.Location = New-Object System.Drawing.Point(0, (& $px 36))
                 $box.Controls.Add($lc)
 
@@ -8533,7 +8593,9 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
 
             $lvl = 'none'
             $bt = (T 'diag.working')
-            $bs = ''
+            # an empty pane says nothing; this says what is happening while the
+            # numbers are still being read
+            $bs = (T 'diag.workingWhy')
             if ($null -ne $Model) {
                 $lvl = [string]$Model.level
                 $bt = [string]$Model.title
@@ -8555,7 +8617,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $bt1.AutoSize = $false
             $bt1.Size = New-Object System.Drawing.Size(($cardW - (& $px 36)), (& $px 34))
             $bt1.TextAlign = 'MiddleLeft'
-            if ($ar) { $bt1.TextAlign = 'MiddleRight' }
+            if ($ar) { $bt1.TextAlign = 'MiddleLeft' }
             $bt1.Location = New-Object System.Drawing.Point((& $px 18), (& $px 12))
             $bn.Controls.Add($bt1)
 
@@ -8565,7 +8627,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $bt2.AutoSize = $false
             $bt2.Size = New-Object System.Drawing.Size(($cardW - (& $px 36)), (& $px 24))
             $bt2.TextAlign = 'MiddleLeft'
-            if ($ar) { $bt2.TextAlign = 'MiddleRight' }
+            if ($ar) { $bt2.TextAlign = 'MiddleLeft' }
             $bt2.Location = New-Object System.Drawing.Point((& $px 18), (& $px 48))
             $bn.Controls.Add($bt2)
 
@@ -8665,6 +8727,14 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
     }
 
     $hRunCheck = {
+        param([switch]$Auto)
+        # A form that is not top-level does not always raise Shown, so the first
+        # check is started by whoever builds the screen as well as by Shown.
+        # This flag is what keeps that from running twice.
+        if ($Auto) {
+            if ($script:HealthStarted) { return }
+            $script:HealthStarted = $true
+        }
         & $hRender $null
         try { [System.Windows.Forms.Application]::DoEvents() } catch { }
         try {
@@ -8798,6 +8868,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
     }
 
     $hRun.Add_Click({ try { & $hRunCheck } catch { } })
+    $hf.Add_FormClosed({ try { $script:HealthStarted = $false } catch { } })
     $hAdmin.Add_Click({ try { & $hRunElevated } catch { } })
     $hCopy.Add_Click({
         try {
@@ -8831,7 +8902,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
     $hClose.Add_Click({ try { $hf.Close() } catch { } })
     $hStack.Add_Resize({ try { & $hRelayout } catch { } })
 
-    $hf.Add_Shown({ try { & $hRunCheck } catch { } })
+    $hf.Add_Shown({ try { & $hRunCheck -Auto } catch { } })
 
     if ($null -ne $EmbedIn) {
         # drawn inside the shell: same screen, no second window
@@ -8850,6 +8921,8 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             try { $hReport.Visible = $false } catch { }
             $EmbedIn.Controls.Add($hf)
             $hf.Show()
+            # and here, in the open: a screen with nothing in it says nothing
+            try { & $hRunCheck -Auto } catch { Log-Line ('health check could not start: ' + [string]$_.Exception.Message) }
             return
         } catch {
             Log-Line ('health screen could not be drawn inside the window: ' + $_.Exception.Message)
@@ -8862,6 +8935,43 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
     try { $hf.Dispose() } catch { }
 }
 
+
+function Fit-ListColumns {
+    # A list laid out right to left puts its last column at the left edge, and
+    # if the columns are wider than the list, that column is cut off and its
+    # header is unreadable. The last column takes whatever is left instead.
+    param($List)
+    if ($null -eq $List) { return }
+    $count = 0
+    try { $count = [int]$List.Columns.Count } catch { return }
+    if ($count -lt 2) { return }
+    $w = 0
+    try { $w = [int]$List.ClientSize.Width } catch { $w = 0 }
+    if ($w -lt 120) { return }
+    $sum = 0
+    for ($i = 0; $i -lt ($count - 1); $i++) {
+        $sum = $sum + [int]$List.Columns[$i].Width
+    }
+    $last = $w - $sum - 4
+    if ($last -lt 70) { $last = 70 }
+    try { $List.Columns[$count - 1].Width = $last } catch { }
+}
+
+function New-SectionHeading {
+    # A group box draws its caption on the frame line, and Arabic letters are
+    # tall enough that they sit on the line itself. So the caption is empty and
+    # the heading is our own label, inside the box, with room above it.
+    param([string]$Text, [int]$X = 14, [int]$Y = 3, [int]$W = 660)
+    $l = New-Object System.Windows.Forms.Label
+    $l.Text = $Text
+    $l.Location = New-Object System.Drawing.Point($X, $Y)
+    $l.Size = New-Object System.Drawing.Size($W, 15)
+    $l.Font = New-Object System.Drawing.Font('Segoe UI', 8.5, [System.Drawing.FontStyle]::Bold)
+    $l.ForeColor = [System.Drawing.Color]::FromArgb(17, 24, 39)
+    $l.TextAlign = 'MiddleLeft'
+    if (Test-ArabicMode) { $l.TextAlign = 'MiddleLeft' }
+    return $l
+}
 
 function Show-Maintenance {
     param([switch]$PresetTemp, [System.Windows.Forms.Control]$EmbedIn = $null)
@@ -8885,9 +8995,10 @@ function Show-Maintenance {
     if (Test-ArabicMode) { $mf.RightToLeft = 'Yes' }
 
     $gFiles = New-Object System.Windows.Forms.GroupBox
-    $gFiles.Text = (T 'mnt.files')
+    $gFiles.Text = ''
     $gFiles.Location = New-Object System.Drawing.Point(14, 12)
     $gFiles.Size = New-Object System.Drawing.Size(692, 116)
+    $gFiles.Controls.Add((New-SectionHeading (T 'mnt.files')))
     $mf.Controls.Add($gFiles)
 
     $lFilesNote = New-Object System.Windows.Forms.Label
@@ -8914,9 +9025,10 @@ function Show-Maintenance {
     $gFiles.Controls.Add($bRepair)
 
     $gTemp = New-Object System.Windows.Forms.GroupBox
-    $gTemp.Text = (T 'mnt.temp')
+    $gTemp.Text = ''
     $gTemp.Location = New-Object System.Drawing.Point(14, 136)
     $gTemp.Size = New-Object System.Drawing.Size(692, 250)
+    $gTemp.Controls.Add((New-SectionHeading (T 'mnt.temp')))
     $mf.Controls.Add($gTemp)
 
     $lTempNote = New-Object System.Windows.Forms.Label
@@ -8946,21 +9058,22 @@ function Show-Maintenance {
     $gTemp.Controls.Add($bClean)
 
     $gWu = New-Object System.Windows.Forms.GroupBox
-    $gWu.Text = (T 'wu.title')
+    $gWu.Text = ''
     $gWu.Location = New-Object System.Drawing.Point(14, 394)
-    $gWu.Size = New-Object System.Drawing.Size(692, 128)
+    $gWu.Size = New-Object System.Drawing.Size(692, 132)
+    $gWu.Controls.Add((New-SectionHeading (T 'wu.title')))
     $mf.Controls.Add($gWu)
 
     $lWuNote = New-Object System.Windows.Forms.Label
     $lWuNote.Text = (T 'wu.note')
-    $lWuNote.Location = New-Object System.Drawing.Point(14, 18)
+    $lWuNote.Location = New-Object System.Drawing.Point(14, 22)
     $lWuNote.Size = New-Object System.Drawing.Size(660, 32)
     $lWuNote.ForeColor = [System.Drawing.Color]::FromArgb(71, 85, 105)
     $gWu.Controls.Add($lWuNote)
 
     $lWuStatus = New-Object System.Windows.Forms.Label
     $lWuStatus.Text = ''
-    $lWuStatus.Location = New-Object System.Drawing.Point(14, 52)
+    $lWuStatus.Location = New-Object System.Drawing.Point(14, 56)
     $lWuStatus.Size = New-Object System.Drawing.Size(660, 20)
     $lWuStatus.Font = New-Object System.Drawing.Font('Segoe UI', 8.5)
     $lWuStatus.ForeColor = [System.Drawing.Color]::FromArgb(52, 64, 84)
@@ -8974,19 +9087,19 @@ function Show-Maintenance {
 
     $bWuRepair = New-Object System.Windows.Forms.Button
     $bWuRepair.Text = (T 'wu.repair')
-    $bWuRepair.Location = New-Object System.Drawing.Point(14, 76)
+    $bWuRepair.Location = New-Object System.Drawing.Point(14, 80)
     $bWuRepair.Size = New-Object System.Drawing.Size(190, 28)
     $gWu.Controls.Add($bWuRepair)
 
     $bWuUndo = New-Object System.Windows.Forms.Button
     $bWuUndo.Text = (T 'wu.undo')
-    $bWuUndo.Location = New-Object System.Drawing.Point(212, 76)
+    $bWuUndo.Location = New-Object System.Drawing.Point(212, 80)
     $bWuUndo.Size = New-Object System.Drawing.Size(150, 28)
     $gWu.Controls.Add($bWuUndo)
 
     $lWuNote2 = New-Object System.Windows.Forms.Label
     $lWuNote2.Text = (T 'wu.registryNote')
-    $lWuNote2.Location = New-Object System.Drawing.Point(374, 76)
+    $lWuNote2.Location = New-Object System.Drawing.Point(374, 80)
     $lWuNote2.Size = New-Object System.Drawing.Size(300, 40)
     $lWuNote2.ForeColor = [System.Drawing.Color]::FromArgb(100, 116, 139)
     $gWu.Controls.Add($lWuNote2)
@@ -9632,6 +9745,8 @@ function Fill-DeviceList {
     }
 
     $lvDevices.EndUpdate()
+    # the scrollbar has just appeared or gone, so the last column is refitted
+    try { Fit-ListColumns $lvDevices } catch { }
     $S['Shown'] = $shown
     try { Update-DevicesSummary } catch { }
 }
@@ -9847,6 +9962,7 @@ function Apply-SearchResult {
     }
 
     $lvUpdates.EndUpdate()
+    try { Fit-ListColumns $lvUpdates } catch { }
 
     Log-Line ('search result: ' + [string]$n + ' driver update(s) offered; search ok=' + [string]([bool]$Data.ok))
     if ($Data.error) { Log-Line ('search error: ' + [string]$Data.error) }
@@ -11584,6 +11700,62 @@ function Get-BitmapInk {
     return @{ colors = $seen.Count; ink = $pct }
 }
 
+function Get-BitmapEdges {
+    # The width of the flat band along each edge of a drawn bitmap, and whether
+    # that band is the colour of the sheet underneath (nothing was painted
+    # there) or something else. This is how a strip that is not painted is
+    # told apart from a strip that is painted but happens to be plain.
+    param($Bitmap, $Probe, [int]$Max = 40)
+    $w = 0; $h = 0
+    try { $w = [int]$Bitmap.Width; $h = [int]$Bitmap.Height } catch { return @{ left = 0; right = 0; top = 0; bottom = 0; probe = $false } }
+    $out = @{ left = 0; right = 0; top = 0; bottom = 0; probe = $false }
+    if ($w -lt 4 -or $h -lt 4) { return $out }
+    $midY = [int]($h / 2)
+    $midX = [int]($w / 2)
+    $c0 = $null
+    try { $c0 = $Bitmap.GetPixel(0, $midY) } catch { return $out }
+    $out['probe'] = ([bool]($Probe -and $c0.R -eq $Probe.R -and $c0.G -eq $Probe.G -and $c0.B -eq $Probe.B))
+    $n = 0
+    while ($n -lt $Max -and $n -lt $w) {
+        $c = $null
+        try { $c = $Bitmap.GetPixel($n, $midY) } catch { break }
+        if (-not ($c.R -eq $c0.R -and $c.G -eq $c0.G -and $c.B -eq $c0.B)) { break }
+        $n = $n + 1
+    }
+    $out['left'] = $n
+    $n = 0
+    while ($n -lt $Max -and $n -lt $w) {
+        $c = $null
+        try { $c = $Bitmap.GetPixel(($w - 1 - $n), $midY) } catch { break }
+        if (-not ($c.R -eq $c0.R -and $c.G -eq $c0.G -and $c.B -eq $c0.B)) { break }
+        $n = $n + 1
+    }
+    $out['right'] = $n
+    $cT = $null
+    try { $cT = $Bitmap.GetPixel($midX, 0) } catch { $cT = $null }
+    $n = 0
+    if ($null -ne $cT) {
+        while ($n -lt $Max -and $n -lt $h) {
+            $c = $null
+            try { $c = $Bitmap.GetPixel($midX, $n) } catch { break }
+            if (-not ($c.R -eq $cT.R -and $c.G -eq $cT.G -and $c.B -eq $cT.B)) { break }
+            $n = $n + 1
+        }
+    }
+    $out['top'] = $n
+    $n = 0
+    if ($null -ne $cT) {
+        while ($n -lt $Max -and $n -lt $h) {
+            $c = $null
+            try { $c = $Bitmap.GetPixel($midX, ($h - 1 - $n)) } catch { break }
+            if (-not ($c.R -eq $cT.R -and $c.G -eq $cT.G -and $c.B -eq $cT.B)) { break }
+            $n = $n + 1
+        }
+    }
+    $out['bottom'] = $n
+    return $out
+}
+
 function Invoke-RenderShots {
     $dir = [string]$script:RenderOut
     if (-not $dir) { $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'pc-care-renders' }
@@ -11686,6 +11858,23 @@ function Invoke-RenderShots {
             Log-Line ('render: the tab ' + $key + ' could not be built: ' + [string]$_.Exception.Message)
         }
         & $pump 900
+        if ($key -eq 'health') {
+            # the health screen fills itself from a background check. Photograph
+            # it only once the report is actually here, and say so if it is not:
+            # a blank pane is not a picture of anything.
+            $until = (Get-Date).AddSeconds(240)
+            while ($null -eq $S['Health'] -and (Get-Date) -lt $until) { & $pump 250 }
+            $waited = 0
+            try { $waited = [int]((Get-Date) - ($until.AddSeconds(-240))).TotalSeconds } catch { $waited = 0 }
+            $shot['waited'] = $waited
+            if ($null -eq $S['Health']) {
+                $shot['error'] = 'the health report never arrived, so there was nothing to draw'
+                Log-Line 'render: the health report never arrived'
+            } else {
+                # one more turn of the message loop so the cards are laid out
+                & $pump 1200
+            }
+        }
         try { $form.Refresh() } catch { }
         & $pump 250
 
@@ -11700,22 +11889,41 @@ function Invoke-RenderShots {
         }
 
         $bmp = $null
+        $bmp2 = $null
         try {
+            $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+
+            # pass one: a sheet in a colour the window never uses, so a part of
+            # it that was never painted cannot pass for a quiet part
             $bmp = New-Object System.Drawing.Bitmap($w, $h)
             $g = [System.Drawing.Graphics]::FromImage($bmp)
             $g.Clear([System.Drawing.Color]::Magenta)
             $g.Dispose()
-            $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
             $form.DrawToBitmap($bmp, $rect)
             $ink = Get-BitmapInk -Bitmap $bmp
+            $edges = Get-BitmapEdges -Bitmap $bmp -Probe ([System.Drawing.Color]::Magenta)
             $shot['colors'] = [int]$ink.colors
             $shot['ink'] = [int]$ink.ink
             $shot['width'] = $w
             $shot['height'] = $h
+            $shot['edgeLeft'] = [int]$edges['left']
+            $shot['edgeRight'] = [int]$edges['right']
+            $shot['edgeTop'] = [int]$edges['top']
+            $shot['edgeBottom'] = [int]$edges['bottom']
+            $shot['edgeUnpainted'] = [bool]$edges['probe']
+
+            # pass two: the picture a person looks at, painted the way the window
+            # looks on a screen, its own background first and the window on top
+            $bmp2 = New-Object System.Drawing.Bitmap($w, $h)
+            $g2 = [System.Drawing.Graphics]::FromImage($bmp2)
+            $g2.Clear($form.BackColor)
+            $g2.Dispose()
+            $form.DrawToBitmap($bmp2, $rect)
+            $shot['bgEdgeLeft'] = [int](Get-BitmapEdges -Bitmap $bmp2 -Probe $form.BackColor)['left']
 
             $name = 'pc-care-' + [string]$script:Lang + '-' + $key + '.png'
             $path = Join-Path $dir $name
-            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $bmp2.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
             $shot['file'] = $name
             try { $shot['bytes'] = [int](Get-Item -LiteralPath $path).Length } catch { }
             # drawn means: it has real colours in it, and most of it is not the
@@ -11728,9 +11936,10 @@ function Invoke-RenderShots {
             $blank = $blank + 1
         } finally {
             if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+            if ($null -ne $bmp2) { try { $bmp2.Dispose() } catch { } }
         }
         $facts['shots'] = @($facts['shots']) + $shot
-        Write-Host ('  ' + [string]$shot['tab'] + ': ' + [string]$shot['file'] + ' ' + [string]$shot['width'] + 'x' + [string]$shot['height'] + ', ' + [string]$shot['colors'] + ' colours, ' + [string]$shot['ink'] + '% drawn, ok=' + [string]$shot['ok'] + $(if ([string]$shot['error']) { ', ' + [string]$shot['error'] } else { '' }))
+        Write-Host ('  ' + [string]$shot['tab'] + ': ' + [string]$shot['file'] + ' ' + [string]$shot['width'] + 'x' + [string]$shot['height'] + ', ' + [string]$shot['colors'] + ' colours, ' + [string]$shot['ink'] + '% drawn, ok=' + [string]$shot['ok'] + ', edges L' + [string]$shot['edgeLeft'] + '/R' + [string]$shot['edgeRight'] + '/T' + [string]$shot['edgeTop'] + '/B' + [string]$shot['edgeBottom'] + $(if ([bool]$shot['edgeUnpainted']) { ' (unpainted)' } else { '' }) + $(if ([string]$shot['error']) { ', ' + [string]$shot['error'] } else { '' }))
     }
 
     try { $json = ($facts | ConvertTo-Json -Depth 6); [System.IO.File]::WriteAllText((Join-Path $dir 'render-summary.json'), $json, (New-Object System.Text.UTF8Encoding($false))) } catch { }

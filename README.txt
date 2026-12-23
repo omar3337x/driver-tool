@@ -1,4 +1,4 @@
-﻿PC Care 1.21.4
+﻿PC Care 1.21.6
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,35 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.6
+- The direction marks that keep a number or a Latin name in place inside an
+  Arabic sentence were being drawn by this window as small empty boxes, one on
+  each side of every number. That is what made the version in the header, the
+  summary line under the tabs and the section headings look like they were
+  printed on top of themselves. They are now invisible marks that do the same
+  job, and no line in the Arabic window carries a box any more.
+- The Arabic header turns round with the rest of the window: the logo and the
+  name on the right, the machine name on the left. The version has its own
+  place at the end of the line instead of sharing the sentence's band.
+- Text that is meant to sit on the right now really sits on the right in
+  Arabic: card titles, the summary line, the status line and the section
+  headings were all being pushed to the left.
+- A list's last column now takes whatever space is left, so its heading is no
+  longer cut off at the window edge in Arabic.
+
+What is new in 1.21.5
+- Arabic: the gap between an Arabic word and a Latin one ("إصلاح Windows Update")
+  could be swallowed by the text reordering and the two words ran into each
+  other. The gap is now written as a no-break space, which the reordering does
+  not move.
+- The Health screen starts its own first check even when it is drawn inside the
+  window instead of its own, so it can no longer sit empty, and while the
+  numbers are being read it says so instead of showing an empty pane.
+- The build machine's render now waits for the health report before it takes the
+  picture, says plainly when the report never arrived instead of saving an empty
+  one, paints the picture the way the window looks on a screen, and measures the
+  edges of every picture so an unpainted strip can be told from a plain one.
 
 What is new in 1.21.4
 - A hidden mode for a build machine, not for you: "-Mode Render" draws every tab
