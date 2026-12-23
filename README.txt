@@ -1,4 +1,4 @@
-﻿PC Care 1.20.0
+﻿PC Care 1.21.0
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,22 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.0
+- The check remembers itself. After each health check a small file is kept
+  beside the program, and the next check compares against it and says what
+  changed, on the card it belongs to: battery health from 94% to 88% on the
+  battery card, free space down 12 GB on the disks card, two new crashes since
+  the last check on the freezes card, new media errors if the drive reports any,
+  and real-time protection or encryption turning on or off on the This PC card.
+  Only changes a person would care about: a single point of battery health or a
+  gigabyte or two of disk space is noise and is not mentioned. On the first run
+  there is no last check, so nothing is said at all.
+- The This PC card counts the programs that start with the machine, from the
+  three Run keys and both startup folders. It is a view, not a switch: the card
+  says so, and its button opens Task Manager, which is where they are turned
+  off. Nothing is disabled from inside this program. If the list cannot be read,
+  the card says the number is unknown, never zero.
 
 What is new in 1.20.0
 - The Arabic window is mirrored, not only translated: the layout turns round

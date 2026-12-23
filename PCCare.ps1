@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.20.0
+  PC Care 1.21.0
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.20.0'
+$ScriptVersion = '1.21.0'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -550,6 +550,24 @@ $script:Str['dev.summary'] = @{ en = '{0} devices  ·  {1} need attention  ·  {
 $script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
 $script:Str['rep.lastOne'] = @{ en = 'The last report was made {0}.'; ar = 'آخر تقرير اتعمل {0}.' }
 $script:Str['rep.noneYet'] = @{ en = 'No report has been made yet.'; ar = 'لسه مفيش تقرير اتعمل.' }
+$script:Str['snap.batt'] = @{ en = 'Battery health went from {0}% to {1}% since the last check.'; ar = 'صحة البطارية نزلت من {0}% لـ{1}% من آخر فحص.' }
+$script:Str['snap.battUp'] = @{ en = 'Battery health reads {1}% now, up from {0}% at the last check.'; ar = 'صحة البطارية بقت {1}% بعد ما كانت {0}% في آخر فحص.' }
+$script:Str['snap.freeDown'] = @{ en = 'Free space went down {0} GB since the last check.'; ar = 'المساحة الفاضية قلت {0} جيجا من آخر فحص.' }
+$script:Str['snap.freeUp'] = @{ en = 'Free space went up {0} GB since the last check.'; ar = 'المساحة الفاضية زادت {0} جيجا من آخر فحص.' }
+$script:Str['snap.crashOne'] = @{ en = 'One new crash since the last check, on {0}.'; ar = 'فيه قفلة جديدة واحدة من آخر فحص، يوم {0}.' }
+$script:Str['snap.crashMany'] = @{ en = '{0} new crashes since the last check, the last on {1}.'; ar = 'فيه {0} قفلات جديدة من آخر فحص، آخرهم يوم {1}.' }
+$script:Str['snap.media'] = @{ en = 'The drive reported {0} new media errors since the last check.'; ar = 'القرص بلّغ عن {0} أخطاء وسيط جديدة من آخر فحص.' }
+$script:Str['snap.defOff'] = @{ en = 'Real-time protection was on at the last check and is off now.'; ar = 'الحماية اللحظية كانت شغالة في آخر فحص وبقت مقفولة دلوقتي.' }
+$script:Str['snap.defOn'] = @{ en = 'Real-time protection is on again.'; ar = 'الحماية اللحظية رجعت شغالة.' }
+$script:Str['snap.blOn'] = @{ en = 'Disk encryption is on now; it was off at the last check.'; ar = 'تشفير القرص شغال دلوقتي، وكان مقفول في آخر فحص.' }
+$script:Str['snap.blOff'] = @{ en = 'Disk encryption is off now; it was on at the last check.'; ar = 'تشفير القرص مقفول دلوقتي، وكان شغال في آخر فحص.' }
+$script:Str['start.count'] = @{ en = 'Startup apps'; ar = 'برامج بتقوم مع الجهاز' }
+$script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = '{0} برنامج بيقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
+$script:Str['start.none'] = @{ en = 'Nothing is set to start with this PC.'; ar = 'مفيش حاجة مضبوطة تقوم مع الجهاز.' }
+$script:Str['start.unknown'] = @{ en = 'The startup list could not be read on this PC, so the number is unknown, not zero.'; ar = 'قايمة اللي بيقوم مع الجهاز مقدرتش تتقري على الكمبيوتر ده، فالرقم مجهول مش صفر.' }
+$script:Str['act.taskmgr'] = @{ en = 'Open Task Manager'; ar = 'افتح Task Manager' }
+$script:Str['act.taskmgrWhy'] = @{ en = 'Opens Task Manager. The Startup tab there is where programs are turned off; this program only counts them.'; ar = 'بيفتح Task Manager. تاب Startup هناك هو اللي بتتقفل منه البرامج؛ البرنامج ده بيعدّهم بس.' }
+
 
 
 
@@ -5193,7 +5211,7 @@ function Format-TableCell {
 # A value that Windows did not report is "none", never a problem.
 # =====================================================================
 function New-HealthCard {
-    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source, $Groups = $null, $Technical = $null, $Action = $null)
+    param([string]$Key, [string]$Icon, [string]$Title, [string]$Level, [string]$Chip, $Metrics, $Lines, $Details, [string]$Source, $Groups = $null, $Technical = $null, $Action = $null, $Actions = $null)
     if ($null -eq $Metrics) { $Metrics = @() }
     if ($null -eq $Lines) { $Lines = @() }
     if ($null -eq $Details) { $Details = @() }
@@ -5211,6 +5229,7 @@ function New-HealthCard {
         key = $Key; icon = $Icon; title = $Title; level = $Level; chip = $Chip
         metrics = $Metrics; lines = $Lines; details = $Details; source = $Source
         groups = $Groups; technical = $Technical; action = $Action
+        actions = @(@($Action) + @($Actions) | Where-Object { $null -ne $_ })
     }
 }
 
@@ -5238,8 +5257,211 @@ function New-Metric {
     return @{ value = $Value; unit = $Unit; label = $Label; pct = $Pct; level = $Level }
 }
 
+function Get-SnapshotPath {
+    $dir = ''
+    try { $dir = [string]$S['OutDir'] } catch { $dir = '' }
+    if (-not $dir) { return '' }
+    return (Join-Path $dir 'pc-care-last-check.json')
+}
+
+function New-CheckSnapshot {
+    # the small facts worth comparing next time. Nothing personal, nothing that
+    # is not already on the screen.
+    param($H, $F, $M)
+    $snap = [ordered]@{}
+    $snap['version'] = [string]$ScriptVersion
+    $snap['stamp'] = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+
+    $hp = $null
+    try { if ($null -ne $H.battery -and [int]$H.battery.healthPct -ge 0) { $hp = [int]$H.battery.healthPct } } catch { $hp = $null }
+    $snap['batteryHealth'] = $hp
+
+    $freeGb = $null
+    try {
+        foreach ($d in @($H.disks)) {
+            if ([string]$d.freeGb) { $freeGb = [int][double]$d.freeGb; break }
+        }
+    } catch { $freeGb = $null }
+    $snap['freeGb'] = $freeGb
+
+    $newest = $null
+    $n = 0
+    try {
+        $eps = @($F.episodes)
+        $n = $eps.Count
+        foreach ($e in $eps) {
+            try {
+                $t = [datetime]$e.time
+                if ($null -eq $newest -or $t -gt $newest) { $newest = $t }
+            } catch { }
+        }
+    } catch { }
+    $snap['freezeCount'] = $n
+    $snap['freezeNewest'] = $(if ($null -ne $newest) { $newest.ToString('yyyy-MM-dd HH:mm:ss') } else { $null })
+
+    $media = $null
+    try {
+        $c = $null
+        foreach ($d in @($H.disks)) { if ($null -ne $d.counters) { $c = $d.counters; break } }
+        if ($null -ne $c -and $null -ne $c['mediaErrors'] -and [string]$c['mediaErrors'].status -eq 'available') { $media = [int64]$c['mediaErrors'].value }
+    } catch { $media = $null }
+    $snap['mediaErrors'] = $media
+
+    $snap['defender'] = $null
+    $snap['bitlocker'] = $null
+    try { if ($null -ne $H.system -and $null -ne $H.system.defender) { $snap['defender'] = [bool]$H.system.defender } } catch { }
+    try { if ($null -ne $H.system -and $null -ne $H.system.bitlocker) { $snap['bitlocker'] = [bool]$H.system.bitlocker } } catch { }
+
+    $path = Get-SnapshotPath
+    if (-not $path) { return $null }
+    try {
+        $json = ($snap | ConvertTo-Json -Depth 4)
+        [System.IO.File]::WriteAllText($path, $json, (New-Object System.Text.UTF8Encoding($false)))
+        return $path
+    } catch {
+        Log-Line ('snapshot: could not be written: ' + $_.Exception.Message)
+        return $null
+    }
+}
+
+function Get-CheckDiff {
+    # what changed since the last check, and only what a person would care about.
+    # A value that wobbled by a unit is not news and is not mentioned.
+    param($H, $F, $M)
+    $d = @{ hasPrev = $false; battery = ''; free = ''; crashes = ''; media = ''; security = '' }
+    $path = Get-SnapshotPath
+    if (-not $path) { return $d }
+    if (-not (Test-Path -LiteralPath $path)) { return $d }
+    $old = $null
+    try { $old = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch { return $d }
+    if ($null -eq $old) { return $d }
+    $d.hasPrev = $true
+
+    # battery health: three points or more, because a single point is noise
+    $hp = $null
+    try { if ($null -ne $H.battery -and [int]$H.battery.healthPct -ge 0) { $hp = [int]$H.battery.healthPct } } catch { $hp = $null }
+    $oldHp = $null
+    try { if ($null -ne $old.batteryHealth) { $oldHp = [int]$old.batteryHealth } } catch { $oldHp = $null }
+    if ($null -ne $hp -and $null -ne $oldHp -and [math]::Abs($hp - $oldHp) -ge 3) {
+        if ($hp -lt $oldHp) { $d.battery = (T-Fmt 'snap.batt' @([string]$oldHp, [string]$hp)) }
+        else { $d.battery = (T-Fmt 'snap.battUp' @([string]$oldHp, [string]$hp)) }
+    }
+
+    # free space: five gigabytes or more
+    $freeGb = $null
+    try { foreach ($dk in @($H.disks)) { if ([string]$dk.freeGb) { $freeGb = [int][double]$dk.freeGb; break } } } catch { $freeGb = $null }
+    $oldFree = $null
+    try { if ($null -ne $old.freeGb) { $oldFree = [int]$old.freeGb } } catch { $oldFree = $null }
+    if ($null -ne $freeGb -and $null -ne $oldFree -and [math]::Abs($freeGb - $oldFree) -ge 5) {
+        $delta = [math]::Abs($freeGb - $oldFree)
+        if ($freeGb -lt $oldFree) { $d.free = (T-Fmt 'snap.freeDown' @([string]$delta)) }
+        else { $d.free = (T-Fmt 'snap.freeUp' @([string]$delta)) }
+    }
+
+    # crashes: any episode newer than the newest one we recorded last time
+    $oldNewest = $null
+    try { if ($old.freezeNewest) { $oldNewest = [datetime]$old.freezeNewest } } catch { $oldNewest = $null }
+    if ($null -ne $oldNewest) {
+        $newOnes = New-Object System.Collections.ArrayList
+        try {
+            foreach ($e in @($F.episodes)) {
+                try { if ([datetime]$e.time -gt $oldNewest) { $null = $newOnes.Add($e) } } catch { }
+            }
+        } catch { }
+        if ($newOnes.Count -gt 0) {
+            $lastOne = $null
+            foreach ($e in $newOnes) {
+                try { $t = [datetime]$e.time; if ($null -eq $lastOne -or $t -gt $lastOne) { $lastOne = $t } } catch { }
+            }
+            $whenText = ''
+            if ($null -ne $lastOne) {
+                $whenText = $lastOne.ToString('dd MMM')
+                if (Test-ArabicMode) { $whenText = $lastOne.ToString('dd/MM') }
+            }
+            if ($newOnes.Count -eq 1) { $d.crashes = (T-Fmt 'snap.crashOne' @($whenText)) }
+            else { $d.crashes = (T-Fmt 'snap.crashMany' @([string]$newOnes.Count, $whenText)) }
+        }
+    }
+
+    # media errors: only when the drive reports them and the number grew
+    $media = $null
+    try {
+        $c = $null
+        foreach ($dk in @($H.disks)) { if ($null -ne $dk.counters) { $c = $dk.counters; break } }
+        if ($null -ne $c -and $null -ne $c['mediaErrors'] -and [string]$c['mediaErrors'].status -eq 'available') { $media = [int64]$c['mediaErrors'].value }
+    } catch { $media = $null }
+    $oldMedia = $null
+    try { if ($null -ne $old.mediaErrors) { $oldMedia = [int64]$old.mediaErrors } } catch { $oldMedia = $null }
+    if ($null -ne $media -and $null -ne $oldMedia -and $media -gt $oldMedia) {
+        $d.media = (T-Fmt 'snap.media' @([string]($media - $oldMedia)))
+    }
+
+    # the two security facts, only when they actually flipped
+    $def = $null
+    $bl = $null
+    try { if ($null -ne $H.system -and $null -ne $H.system.defender) { $def = [bool]$H.system.defender } } catch { }
+    try { if ($null -ne $H.system -and $null -ne $H.system.bitlocker) { $bl = [bool]$H.system.bitlocker } } catch { }
+    $oldDef = $null
+    $oldBl = $null
+    try { if ($null -ne $old.defender) { $oldDef = [bool]$old.defender } } catch { }
+    try { if ($null -ne $old.bitlocker) { $oldBl = [bool]$old.bitlocker } } catch { }
+    if ($null -ne $def -and $null -ne $oldDef -and $def -ne $oldDef) {
+        if (-not $def) { $d.security = (T 'snap.defOff') } else { $d.security = (T 'snap.defOn') }
+    } elseif ($null -ne $bl -and $null -ne $oldBl -and $bl -ne $oldBl) {
+        if ($bl) { $d.security = (T 'snap.blOn') } else { $d.security = (T 'snap.blOff') }
+    }
+
+    return $d
+}
+
+function Update-CheckSnapshot {
+    # read the last one, compare, then replace it: in that order, or the diff
+    # would always be empty
+    param($H, $F, $M)
+    try {
+        $diff = Get-CheckDiff -H $H -F $F -M $M
+        $S['CheckDiff'] = $diff
+        $null = New-CheckSnapshot -H $H -F $F -M $M
+    } catch {
+        Log-Line ('snapshot: ' + $_.Exception.Message)
+    }
+}
+
+function Get-StartupApps {
+    # what starts with the machine, read only. Never a switch.
+    $items = New-Object System.Collections.ArrayList
+    $ok = $false
+    foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
+                     'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
+                     'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run')) {
+        try {
+            $p = Get-ItemProperty -Path $k -ErrorAction Stop
+            $ok = $true
+            foreach ($pr in @($p.PSObject.Properties)) {
+                if ([string]$pr.Name -like 'PS*') { continue }
+                $null = $items.Add([pscustomobject]@{ name = [string]$pr.Name; command = [string]$pr.Value; where = $k })
+            }
+        } catch { }
+    }
+    foreach ($folder in @([Environment]::GetFolderPath('Startup'), [Environment]::GetFolderPath('CommonStartup'))) {
+        try {
+            if (-not $folder) { continue }
+            if (-not (Test-Path -LiteralPath $folder)) { continue }
+            $ok = $true
+            foreach ($f in @(Get-ChildItem -LiteralPath $folder -ErrorAction SilentlyContinue)) {
+                if ([string]$f.Name -eq 'desktop.ini') { continue }
+                $null = $items.Add([pscustomobject]@{ name = [string]$f.Name; command = [string]$f.FullName; where = $folder })
+            }
+        } catch { }
+    }
+    return @{ ok = $ok; count = @($items).Count; items = @($items) }
+}
+
 function Get-HealthModel {
     param($H, $F, $M)
+    # what changed since the last check, if this run compared one
+    $checkDiff = $null
+    try { $checkDiff = $S['CheckDiff'] } catch { $checkDiff = $null }
 
     $cards = New-Object System.Collections.ArrayList
     $stampText = ''
@@ -5659,6 +5881,7 @@ function Get-HealthModel {
     $pcLines = New-Object System.Collections.ArrayList
     $pcDetails = New-Object System.Collections.ArrayList
     $pcAction = $null
+    $pcActions = @()
     $pc = $null
     try { $pc = $H.system } catch { $pc = $null }
     if ($null -ne $pc) {
@@ -5693,6 +5916,24 @@ function Get-HealthModel {
             $null = $pcMetrics.Add((New-Metric -Value $defWord -Unit '' -Label (T 'cd.defender')))
             if ($null -ne $bl) { $null = $pcMetrics.Add((New-Metric -Value $blWord -Unit '' -Label (T 'cd.bitlocker'))) }
         }
+        # what starts with the machine: a count and a way to look, never a switch
+        $startApps = $null
+        try { $startApps = Get-StartupApps } catch { $startApps = $null }
+        if ($null -ne $startApps -and [bool]$startApps.ok) {
+            $startCount = [int]$startApps.count
+            $null = $pcMetrics.Add((New-Metric -Value ([string]$startCount) -Unit '' -Label (T 'start.count')))
+            if ($startCount -gt 0) { $null = $pcLines.Add((T-Fmt 'start.line' @([string]$startCount))) }
+            else { $null = $pcLines.Add((T 'start.none')) }
+            $pcActions = @()
+            $pcActions += @{ key = 'taskmgr'; label = (T 'act.taskmgr'); why = (T 'act.taskmgrWhy') }
+        } else {
+            $null = $pcLines.Add((T 'start.unknown'))
+        }
+
+        if ($null -ne $checkDiff) {
+            try { if ([string]$checkDiff.security) { $null = $pcLines.Add([string]$checkDiff.security) } } catch { }
+        }
+
         if ($def -eq $false) {
             $null = $pcLines.Add((T 'cd.secWarn'))
             $pcLevel = 'warn'
@@ -5712,10 +5953,22 @@ function Get-HealthModel {
     }
 
     # ---------------- the cards, in order
+    if ($null -ne $checkDiff) {
+        try {
+            if ([string]$checkDiff.free) { $null = $diskLines.Add([string]$checkDiff.free) }
+            if ([string]$checkDiff.media) { $null = $diskLines.Add([string]$checkDiff.media) }
+        } catch { }
+    }
     $null = $cards.Add((New-HealthCard -Key 'disks' -Icon 'disk' -Title (T 'cd.disks') -Level $diskLevel -Chip (Get-HealthChip $diskLevel) -Metrics $diskMetrics -Lines $diskLines -Details $diskDetails -Source 'storage counters + DeviceIoControl' -Groups $diskGroups -Technical $diskTechnical -Action $diskAction))
+    if ($null -ne $checkDiff) {
+        try { if ([string]$checkDiff.battery) { $null = $battLines.Add([string]$checkDiff.battery) } } catch { }
+    }
     $null = $cards.Add((New-HealthCard -Key 'battery' -Icon 'battery' -Title (T 'cd.battery') -Level $battLevel -Chip (Get-HealthChip $battLevel) -Metrics $battMetrics -Lines $battLines -Details $battDetails -Source 'powercfg' -Groups $battGroups -Technical $battTechnical))
     $null = $cards.Add((New-HealthCard -Key 'memory' -Icon 'memory' -Title (T 'cd.memory') -Level $memLevel -Chip (Get-HealthChip $memLevel) -Metrics $memMetrics -Lines $memLines -Details $memDetails -Source 'Win32_PhysicalMemory' -Groups $memGroups -Technical $memTechnical))
-    $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem' -Action $pcAction))
+    $null = $cards.Add((New-HealthCard -Key 'pc' -Icon 'gear' -Title (T 'cd.pc') -Level $pcLevel -Chip (Get-HealthChip $pcLevel) -Metrics $pcMetrics -Lines $pcLines -Details $pcDetails -Source 'Win32_OperatingSystem' -Action $pcAction -Actions $pcActions))
+    if ($null -ne $checkDiff) {
+        try { if ([string]$checkDiff.crashes) { $null = $frzLines.Add([string]$checkDiff.crashes) } } catch { }
+    }
     $null = $cards.Add((New-HealthCard -Key 'freezes' -Icon 'freeze' -Title (T 'cd.freezes') -Level $frzLevel -Chip (Get-HealthChip $frzLevel) -Metrics $frzMetrics -Lines $frzLines -Details $frzDetails -Source 'System log' -Groups $frzGroups))
     $null = $cards.Add((New-HealthCard -Key 'errors' -Icon 'error' -Title (T 'cd.errors') -Level $errLevel -Chip (Get-HealthChip $errLevel) -Metrics $errMetrics -Lines $errLines -Details $errDetails -Source 'System log' -Technical $errTechnical))
     $mntAction = $null
@@ -5834,9 +6087,16 @@ function Add-HealthCardsHtml {
         }
 
         # the action lives in the tool; here it is named, not offered as a button that cannot be pressed
-        $cardAction = $null
-        try { $cardAction = $card['action'] } catch { $cardAction = $null }
-        if ($null -ne $cardAction -and [string]$cardAction['label']) {
+        $cardActions = @()
+        try { $cardActions = @($card['actions']) } catch { $cardActions = @() }
+        if ($cardActions.Count -eq 0) {
+            $one = $null
+            try { $one = $card['action'] } catch { $one = $null }
+            if ($null -ne $one) { $cardActions = @($one) }
+        }
+        foreach ($cardAction in $cardActions) {
+            if ($null -eq $cardAction) { continue }
+            if (-not [string]$cardAction['label']) { continue }
             $null = $Lines.Add('<div class="act">' + (Html-Text (T-Fmt 'act.inTool' @([string]$cardAction['label']))) + '</div>')
         }
 
@@ -7999,8 +8259,14 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
         }
 
         # the card's own action, where the card is
-        $act = $null
-        try { $act = $Card['action'] } catch { $act = $null }
+        $actList = @()
+        try { $actList = @($Card['actions']) } catch { $actList = @() }
+        if ($actList.Count -eq 0) {
+            $one = $null
+            try { $one = $Card['action'] } catch { $one = $null }
+            if ($null -ne $one) { $actList = @($one) }
+        }
+        foreach ($act in $actList) {
         if ($null -ne $act) {
             $rowA = New-Object System.Windows.Forms.FlowLayoutPanel
             $rowA.FlowDirection = 'LeftToRight'
@@ -8033,6 +8299,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $tbl.RowCount = $tbl.RowCount + 1
 $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Windows.Forms.SizeType]::AutoSize)))
             $tbl.Controls.Add($rowA, 0, $tbl.RowCount - 1)
+        }
         }
 
         return $tbl
@@ -8180,6 +8447,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             try { if ($S['Health'].freezes) { $S['Freezes'] = $S['Health'].freezes } } catch { }
         }
         $model = $null
+        try { Update-CheckSnapshot -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { }
         try { $model = Get-HealthModel -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { $model = $null }
         & $hRender $model
         if ($null -eq $model) { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'PC Care', 'OK', 'Warning') }
@@ -8785,6 +9053,16 @@ function Invoke-HealthAction {
     }
     if ($Key -eq 'maintenance') {
         try { Show-Maintenance } catch { Show-Error (T 'err.fixPanel') $_ }
+        return
+    }
+    if ($Key -eq 'taskmgr') {
+        # a view, not a switch: this only opens the place where programs are turned off
+        $opened = $false
+        try {
+            Start-Process -FilePath 'taskmgr.exe' -ArgumentList '/0', '/startup' -ErrorAction Stop | Out-Null
+            $opened = $true
+        } catch { $opened = $false }
+        if (-not $opened) { try { Start-Process -FilePath 'taskmgr.exe' -ErrorAction Stop | Out-Null } catch { } }
         return
     }
     if ($Key -eq 'bitlocker') {
