@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.1
+  PC Care 1.21.2
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -49,7 +49,7 @@ if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERT
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.1'
+$ScriptVersion = '1.21.2'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -567,6 +567,19 @@ $script:Str['start.none'] = @{ en = 'Nothing is set to start with this PC.'; ar 
 $script:Str['start.unknown'] = @{ en = 'The startup list could not be read on this PC, so the number is unknown, not zero.'; ar = 'قايمة اللي بيقوم مع الجهاز مقدرتش تتقري على الكمبيوتر ده، فالرقم مجهول مش صفر.' }
 $script:Str['act.taskmgr'] = @{ en = 'Open Task Manager'; ar = 'افتح Task Manager' }
 $script:Str['act.taskmgrWhy'] = @{ en = 'Opens Task Manager. The Startup tab there is where programs are turned off; this program only counts them.'; ar = 'بيفتح Task Manager. تاب Startup هناك هو اللي بتتقفل منه البرامج؛ البرنامج ده بيعدّهم بس.' }
+$script:Str['install.pressed'] = @{ en = 'Install pressed: {0} update(s) ticked. Asking Windows for permission.'; ar = 'دوست تثبيت: {0} تحديث متعلّم. بسأل ويندوز على الصلاحية.' }
+$script:Str['install.nothingTicked'] = @{ en = 'Nothing is ticked. Tick an update first, then press Install.'; ar = 'مفيش حاجة متعلّمة. علّم تحديث الأول وبعدين دوس تثبيت.' }
+$script:Str['install.noStartTitle'] = @{ en = 'The install did not start'; ar = 'التثبيت مابدأش' }
+$script:Str['install.noStartBusy'] = @{ en = 'Something else is still running in this program. Wait for it to finish, then press Install again.'; ar = 'فيه حاجة تانية لسه شغالة في البرنامج. استنى تخلص وبعدين دوس تثبيت تاني.' }
+$script:Str['install.noStartScript'] = @{ en = 'PCCare.ps1 is not next to the program, and the background step needs it. Keep PCCare.ps1 in the same folder as PCCare.exe.'; ar = 'PCCare.ps1 مش جنب البرنامج، والخطوة اللي في الخلفية محتاجاه. سيب PCCare.ps1 في نفس فولدر PCCare.exe.' }
+$script:Str['install.noStartPerm'] = @{ en = 'Windows did not give the permission the install needs, so nothing was installed. Press Install again and choose Yes on the Windows prompt.'; ar = 'ويندوز مدّاش الصلاحية اللي التثبيت محتاجها، فمفيش أي حاجة اتثبتت. دوس تثبيت تاني واختار أيوه في رسالة ويندوز.' }
+$script:Str['install.noStartOther'] = @{ en = 'The background step could not be started: {0}'; ar = 'الخطوة اللي في الخلفية ماعرفتش تبدأ: {0}' }
+$script:Str['install.running'] = @{ en = 'The install is running in the background. Windows may ask for permission; this window keeps working.'; ar = 'التثبيت شغال في الخلفية. ويندوز ممكن يطلب صلاحية؛ النافذة دي شغالة عادي.' }
+$script:Str['install.waiting'] = @{ en = 'Waiting for the install to finish...'; ar = 'مستني التثبيت يخلص...' }
+$script:Str['menu.installTicked'] = @{ en = 'Install the ticked updates'; ar = 'ثبّت التحديثات المتعلّمة' }
+$script:Str['menu.installTickedN'] = @{ en = 'Install the ticked updates ({0})'; ar = 'ثبّت التحديثات المتعلّمة ({0})' }
+
+
 
 
 
@@ -2565,6 +2578,14 @@ function Get-ProblemName {
     if ($c -eq 48) { return 'CM_PROB_DRIVER_BLOCKED' }
     if ($c -eq 52) { return 'CM_PROB_UNSIGNED_DRIVER' }
     return ''
+}
+
+function Get-InstallButtonState {
+    # the one rule that decides whether the install button can be pressed:
+    # something ticked, and nothing else. Busy is answered at press time with
+    # words, not by greying the button out.
+    param([int]$Ticked = 0, [bool]$Busy = $false)
+    return @{ enabled = ($Ticked -gt 0); ticked = $Ticked; busy = $Busy }
 }
 
 function Get-StatusText {
@@ -7507,7 +7528,20 @@ $null = $menuDev.Items.Add($miPage)
 $miCopy = New-Object System.Windows.Forms.ToolStripMenuItem
 $miCopy.Text = (T 'menu.copy')
 $null = $menuDev.Items.Add($miCopy)
+$miInstall = New-Object System.Windows.Forms.ToolStripMenuItem
+$miInstall.Text = (T 'menu.installTicked')
+$null = $menuDev.Items.Add($miInstall)
 $lvDevices.ContextMenuStrip = $menuDev
+
+$miInstall.Add_Click({
+    try {
+        $ticked = 0
+        foreach ($it in $lvUpdates.Items) { if ($it.Checked) { $ticked = $ticked + 1 } }
+        Log-Line ('install: asked from the device menu, ' + [string]$ticked + ' ticked')
+        Set-Status (T-Fmt 'install.pressed' @([string]$ticked))
+        Start-Install
+    } catch { Show-Error 'Install failed.' $_ }
+})
 
 if ($arUi) {
     try { $lvDevices.RightToLeft = 'Yes' } catch { }
@@ -7628,6 +7662,7 @@ function Set-MainTab {
     }
     # a status line from the last screen must not sit on this one
     try { $lblStatus.Text = '' } catch { }
+    try { if ($Key -eq 'devices') { Update-InstallButton } } catch { }
     try {
         if ($Key -eq 'report') {
             Update-ReportTabLine
@@ -9220,13 +9255,19 @@ function Update-InstallButton {
     foreach ($it in $lvUpdates.Items) {
         if ($it.Checked) { $n = $n + 1 }
     }
-    $any = ($n -gt 0)
-    if ($S['Busy']) { $any = $false }
-    try { $btnInstall.Enabled = $any } catch { }
+    $state = Get-InstallButtonState -Ticked $n -Busy ([bool]$S['Busy'])
+    # only "nothing is ticked" disables this button. A busy program does not:
+    # a button that looks pressable and does nothing is what a dead button feels
+    # like, so a press during a busy moment answers with words instead.
+    $wasOn = $true
+    try { $wasOn = [bool]$btnInstall.Enabled } catch { $wasOn = $true }
+    try { $btnInstall.Enabled = [bool]$state.enabled } catch { }
     try {
         if ($n -gt 0) { $btnInstall.Text = (T-Fmt 'btn.installN' @([string]$n)) }
         else { $btnInstall.Text = (T 'btn.install') }
     } catch { }
+    $isOn = [bool]$state.enabled
+    if ($wasOn -ne $isOn) { Log-Line ('install button: ' + [string]$n + ' ticked, enabled=' + [string]$isOn + ', busy=' + [string]$S['Busy']) }
 }
 
 function Show-Error {
@@ -9317,31 +9358,46 @@ function Start-WorkerProcess {
 
     if ($Elevated) {
         $S['WorkerProc'] = $null
+        $S['LastLaunchError'] = ''
+        # -Verb RunAs and -WindowStyle cannot be asked for together: Windows
+        # rejects the pair, and the failure used to end in a status line nobody
+        # reads. The exe worker is a windowed program, so it needs no style, and
+        # the script worker gets its hidden window through its own arguments.
         try {
+            $proc = $null
             if ($launch.IsExe) {
-                Start-Process -FilePath $launch.FileName -ArgumentList ([string]$launch.Arguments) -Verb RunAs -WindowStyle Hidden | Out-Null
+                $proc = Start-Process -FilePath $launch.FileName -ArgumentList ([string]$launch.Arguments) -Verb RunAs -PassThru -ErrorAction Stop
             } else {
-                Start-Process -FilePath 'powershell.exe' -ArgumentList ('-WindowStyle Hidden ' + [string]$launch.Arguments) -Verb RunAs -WindowStyle Hidden | Out-Null
+                $proc = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoProfile -WindowStyle Hidden ' + [string]$launch.Arguments) -Verb RunAs -PassThru -ErrorAction Stop
             }
-            Log-Line ('Background task started (elevated): ' + $Task)
+            $pidText = ''
+            try { if ($null -ne $proc) { $pidText = [string]$proc.Id } } catch { $pidText = '' }
+            Log-Line ('Background task started (elevated): ' + $Task + ' pid ' + $pidText)
             return $true
         } catch {
             $code = 0
             try { $code = [int]$_.Exception.NativeErrorCode } catch { $code = 0 }
+            $S['LastLaunchError'] = [string]$_.Exception.Message
             Log-Line ('Elevated start failed, code ' + [string]$code + ': ' + $_.Exception.Message)
             if ($code -eq 1223) {
                 Log-Line 'install: the administrator prompt was refused, nothing was installed'
+                $S['LastLaunchError'] = ''
                 return $false
             }
             try {
+                $proc2 = $null
                 if ($launch.IsExe) {
-                    Start-Process -FilePath $launch.FileName -ArgumentList ([string]$launch.Arguments) -Verb RunAs | Out-Null
+                    $proc2 = Start-Process -FilePath $launch.FileName -ArgumentList ([string]$launch.Arguments) -Verb RunAs -PassThru -ErrorAction Stop
                 } else {
-                    Start-Process -FilePath 'powershell.exe' -ArgumentList ([string]$launch.Arguments) -Verb RunAs | Out-Null
+                    $proc2 = Start-Process -FilePath 'powershell.exe' -ArgumentList ('-NoProfile -WindowStyle Hidden ' + [string]$launch.Arguments) -Verb RunAs -PassThru -ErrorAction Stop
                 }
-                Log-Line ('Background task started (elevated, visible window): ' + $Task)
+                $pidText2 = ''
+                try { if ($null -ne $proc2) { $pidText2 = [string]$proc2.Id } } catch { }
+                Log-Line ('Background task started (elevated, second attempt): ' + $Task + ' pid ' + $pidText2)
+                $S['LastLaunchError'] = ''
                 return $true
             } catch {
+                $S['LastLaunchError'] = [string]$_.Exception.Message
                 Log-Line ('Elevated start failed again: ' + $_.Exception.Message)
                 return $false
             }
@@ -9391,6 +9447,11 @@ function On-Tick {
             $secs = 0
             try { $secs = ((Get-Date) - $S['WorkerStart']).TotalSeconds } catch { $secs = 0 }
             $kindNow = [string]$S['WorkerKind']
+            # a running worker that has written nothing yet still gets a line on
+            # the screen, so waiting never looks like nothing happening
+            if ($kindNow -eq 'Install' -and $secs -gt 20 -and $secs -lt 25) {
+                Set-Status (T 'install.waiting')
+            }
             $limit = 420
             if ($kindNow -eq 'Backup') { $limit = 900 }
             if ($kindNow -eq 'Install') { $limit = 1800 }
@@ -9714,9 +9775,16 @@ function Start-Search {
 }
 
 function Start-Install {
-    if ($S['Busy']) { return }
+    if ($S['Busy']) {
+        Log-Line 'install: ignored, another task is still running'
+        Set-Ready (T 'install.noStartBusy')
+        try { [System.Windows.Forms.MessageBox]::Show((T 'install.noStartBusy'), (T 'install.noStartTitle'), 'OK', 'Information') | Out-Null } catch { }
+        return
+    }
     if (-not (Test-Path -LiteralPath ([string]$S['ScriptPath']))) {
-        Set-Ready 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'
+        Log-Line ('install: the script is not next to the program: ' + [string]$S['ScriptPath'])
+        Set-Ready (T 'install.noStartScript')
+        try { [System.Windows.Forms.MessageBox]::Show((T 'install.noStartScript'), (T 'install.noStartTitle'), 'OK', 'Warning') | Out-Null } catch { }
         return
     }
 
@@ -9726,7 +9794,9 @@ function Start-Install {
     }
 
     if ($picked.Count -eq 0) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.pickFirst'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
+        Log-Line 'install: nothing was ticked'
+        Set-Ready (T 'install.nothingTicked')
+        try { [System.Windows.Forms.MessageBox]::Show((T 'install.nothingTicked'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
         return
     }
 
@@ -9771,9 +9841,17 @@ function Start-Install {
 
     $ok = Start-WorkerProcess -Task 'Install' -OutPath $out -PicksPath $pickPath -Elevated:$needElevation
     if (-not $ok) {
-        Set-Ready (T 'status.installNoPerm')
+        # the reason is already in the log; it has to be on the screen too
+        $why = (T 'install.noStartPerm')
+        $lastErr = ''
+        try { $lastErr = [string]$S['LastLaunchError'] } catch { $lastErr = '' }
+        if ($lastErr) { $why = (T-Fmt 'install.noStartOther' @($lastErr)) }
+        Log-Line ('install: the background step did not start: ' + $why)
+        Set-Ready $why
+        try { [System.Windows.Forms.MessageBox]::Show($why, (T 'install.noStartTitle'), 'OK', 'Warning') | Out-Null } catch { }
         return
     }
+    Set-Ready (T 'install.running')
     Start-Timer
 }
 
@@ -10997,8 +11075,20 @@ $btnScan.Add_Click({
     } catch { Show-Error 'Scan failed.' $_ }
 })
 
+$btnInstall.Add_MouseDown({
+    try { Log-Line ('install: mouse down on the button, enabled=' + [string]$btnInstall.Enabled) } catch { }
+})
+
 $btnInstall.Add_Click({
-    try { Start-Install } catch { Show-Error 'Install failed.' $_ }
+    try {
+        # the first thing a press does is say that it was felt, in the log and on
+        # the screen, so a dead button can never look like a dead program
+        $ticked = 0
+        foreach ($it in $lvUpdates.Items) { if ($it.Checked) { $ticked = $ticked + 1 } }
+        Log-Line ('install: button pressed, ' + [string]$ticked + ' ticked, busy=' + [string]$S['Busy'])
+        Set-Status (T-Fmt 'install.pressed' @([string]$ticked))
+        Start-Install
+    } catch { Show-Error 'Install failed.' $_ }
 })
 
 $btnAll.Add_Click({
@@ -11067,6 +11157,12 @@ $lvDevices.Add_DoubleClick({
 })
 
 $menuDev.Add_Opening({
+    try {
+        $tickedNow = 0
+        foreach ($it in $lvUpdates.Items) { if ($it.Checked) { $tickedNow = $tickedNow + 1 } }
+        if ($tickedNow -gt 0) { $miInstall.Text = (T-Fmt 'menu.installTickedN' @([string]$tickedNow)); $miInstall.Enabled = $true }
+        else { $miInstall.Text = (T 'menu.installTicked'); $miInstall.Enabled = $false }
+    } catch { }
     try {
         $txt = (T 'menu.page')
         if ($lvDevices.SelectedItems.Count -gt 0) {

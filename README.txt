@@ -1,4 +1,4 @@
-﻿PC Care 1.21.1
+﻿PC Care 1.21.2
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,22 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.2
+- The Install button could look pressable and do nothing. It was disabled
+  whenever the program was busy, but it kept its blue colour and its
+  "Install selected (1)" text, so a press did nothing and said nothing. Now only
+  "nothing is ticked" disables it: a press during a busy moment answers with a
+  sentence, and every press writes a line in PCCare.log before it does anything.
+- Every way the install can end now has words on the screen: still busy, the
+  script missing, nothing ticked, Windows refused the permission, the background
+  step could not start (with the reason), or the install is running. A press can
+  no longer end in silence.
+- Asking Windows for permission no longer combines two options Windows refuses
+  together, and the process id of the background step is written to the log.
+- If the background step has written nothing after 20 seconds, the status line
+  says it is waiting, instead of the window looking dead for half an hour.
+- A second way in: right-click a device, "Install the ticked updates (N)".
 
 What is new in 1.21.1
 - One Arabic line fixed: the banner for two problems said "حاجتين تستاهلوا نظرة",
