@@ -1,4 +1,4 @@
-﻿PC Care 1.21.3
+﻿PC Care 1.21.4
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,12 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.4
+- A hidden mode for a build machine, not for you: "-Mode Render" draws every tab
+  of the real window to PNG files and exits, in English or Arabic. It exists so
+  the window can be photographed by the machine that builds it, with nobody
+  sitting in front of it. Running the program normally is unchanged.
 
 What is new in 1.21.3
 - A "Check for updates" button on the This PC card, next to the version. It asks

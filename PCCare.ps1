@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.3
+  PC Care 1.21.4
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -18,7 +18,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet('','Gui','Worker','Launch','Build')]
+    [ValidateSet('','Gui','Worker','Launch','Build','Render')]
     [string]$Mode = '',
 
     [ValidateSet('','Search','Install','Backup','DeviceFix','UpdateCheck','Health','CleanupScan','CleanupRun','Repair','WuRepair')]
@@ -30,7 +30,18 @@ param(
     # Set only on the copy this program starts when it asks Windows for
     # administrator rights. A copy carrying it never asks again, so a wrong
     # elevation test on a machine can never turn into a loop of windows.
-    [switch]$Relaunched
+    [switch]$Relaunched,
+
+    # Render mode only: where the pictures go, and which language to draw.
+    # It is here so a machine with nobody in front of it can draw the real
+    # window and send the pictures back.
+    [string]$RenderOut = '',
+    [ValidateSet('','en','ar')]
+    [string]$Lang = '',
+
+    # Render mode only: also ask Windows Update for updates before drawing the
+    # devices tab. Off by default, because it needs the network and is slow.
+    [switch]$RenderScan
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -45,11 +56,20 @@ if (-not $WorkerTask) {
 }
 if (-not $OutFile -and $env:DRIVERTOOL_OUT) { $OutFile = [string]$env:DRIVERTOOL_OUT }
 if (-not $PickFile -and $env:DRIVERTOOL_PICK) { $PickFile = [string]$env:DRIVERTOOL_PICK }
+if (-not $RenderOut -and $env:DRIVERTOOL_RENDER_OUT) { $RenderOut = [string]$env:DRIVERTOOL_RENDER_OUT }
+if (-not $Lang -and $env:DRIVERTOOL_LANG) { $Lang = [string]$env:DRIVERTOOL_LANG }
+
+# Render mode draws the real window on a machine with nobody in front of it.
+# It never asks for rights, never opens a dialog and never sends anything.
+$script:RenderMode = ($Mode -eq 'Render')
+$script:RenderOut = [string]$RenderOut
+$script:ForceLang = [string]$Lang
+$script:RenderScan = [bool]$RenderScan
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.3'
+$ScriptVersion = '1.21.4'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -284,6 +304,8 @@ function Set-Setting {
 }
 
 function Initialize-Language {
+    # a render is asked for in one language, and reads no setting for it
+    if ($script:ForceLang) { $script:Lang = [string]$script:ForceLang; return }
     if ($null -eq $script:Settings) { $script:Settings = Read-Settings }
     $l = [string](Get-Setting 'language' 'en')
     if ($l -eq 'ar') { $script:Lang = 'ar' } else { $script:Lang = 'en' }
@@ -7089,6 +7111,12 @@ if ($Mode -eq 'Build') {
 trap {
     $msg = [string]$_.Exception.Message
     Log-Line ('FATAL: ' + $msg + ' | ' + [string]$_.ScriptStackTrace)
+    if ($script:RenderMode) {
+        # a runner has nobody to dismiss a dialog, so the failure is the exit code
+        Write-Host ('RENDER FAILED: ' + $msg)
+        Write-Host ('  at: ' + [string]$_.ScriptStackTrace)
+        exit 2
+    }
     $shown = 'no'
     try {
         [System.Windows.Forms.MessageBox]::Show(('PC Care stopped.' + "`r`n`r`n" + $msg), 'PC Care', 'OK', 'Error') | Out-Null
@@ -7202,7 +7230,9 @@ $S['Maintenance'] = $null
 
 Initialize-Language
 
-Initialize-Log -Role 'gui' -Rotate
+$logRole = 'gui'
+if ($script:RenderMode) { $logRole = 'render' }
+Initialize-Log -Role $logRole -Rotate
 try { Remove-StaleUpdateFiles } catch { }
 Log-Line ('run start: version ' + $ScriptVersion + '; windows ' + [Environment]::OSVersion.Version.ToString() + '; powershell ' + $PSVersionTable.PSVersion.ToString() + '; admin ' + [string](Test-Admin) + '; pid ' + [string]$PID)
 Log-Line ('log file: ' + [string]$script:LogPath)
@@ -7984,8 +8014,12 @@ function New-CardBitmap {
 function Show-Health {
     param([System.Windows.Forms.Control]$EmbedIn = $null)
     if ($S['Busy']) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
-        return
+        if ($script:RenderMode) {
+            Log-Line 'render: the health screen was asked for while the program thought it was busy'
+        } else {
+            try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
+            return
+        }
     }
     $ar = Test-ArabicMode
     $hf = New-Object System.Windows.Forms.Form
@@ -8627,7 +8661,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
         try { Update-CheckSnapshot -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { }
         try { $model = Get-HealthModel -H $S['Health'] -F $S['Freezes'] -M $S['Maintenance'] } catch { $model = $null }
         & $hRender $model
-        if ($null -eq $model) { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'PC Care', 'OK', 'Warning') }
+        if ($null -eq $model) { Show-Notice (T 'diag.failed') 'PC Care' 'Warning' }
     }
 
     $hRunCheck = {
@@ -8637,7 +8671,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             $out = Join-Path $env:TEMP ('drivertool-health-' + [guid]::NewGuid().ToString('N') + '.json')
             $ok = Start-WorkerProcess -Task 'Health' -OutPath $out -PicksPath ''
             if (-not $ok) {
-                $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed'), 'PC Care', 'OK', 'Warning')
+                Show-Notice (T 'diag.failed') 'PC Care' 'Warning'
                 return
             }
             $proc = $S['WorkerProc']
@@ -8652,7 +8686,7 @@ $null = $tbl.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.Win
             Log-Line 'health check: finished'
         } catch {
             Log-Line ('health check failed: ' + $_.Exception.Message)
-            try { $null = [System.Windows.Forms.MessageBox]::Show((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message, 'PC Care', 'OK', 'Warning') } catch { }
+            Show-Notice ((T 'diag.failed') + "`r`n`r`n" + [string]$_.Exception.Message) 'PC Care' 'Warning'
         }
     }
 
@@ -8833,8 +8867,12 @@ function Show-Maintenance {
     param([switch]$PresetTemp, [System.Windows.Forms.Control]$EmbedIn = $null)
     $presetTemp = [bool]$PresetTemp
     if ($S['Busy']) {
-        try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
-        return
+        if ($script:RenderMode) {
+            Log-Line 'render: the maintenance screen was asked for while the program thought it was busy'
+        } else {
+            try { [System.Windows.Forms.MessageBox]::Show((T 'dlg.stillWorking'), 'PC Care', 'OK', 'Information') | Out-Null } catch { }
+            return
+        }
     }
     $mf = New-Object System.Windows.Forms.Form
     $mf.Text = (T 'mnt.title')
@@ -9505,6 +9543,20 @@ function Update-InstallButton {
     if ($wasOn -ne $isOn) { Log-Line ('install button: ' + [string]$n + ' ticked, enabled=' + [string]$isOn + ', busy=' + [string]$S['Busy']) }
 }
 
+function Show-Notice {
+    # Every box that would stand in front of somebody goes through here. A
+    # render has nobody to dismiss one, so it writes the words down instead and
+    # carries on: a build machine must never wait on a dialog.
+    param([string]$Text, [string]$Title = 'PC Care', [string]$Icon = 'Information')
+    if ($script:RenderMode) {
+        $one = ''
+        try { $one = (Get-OneLine ([string]$Text)) } catch { $one = [string]$Text }
+        Log-Line ('render: a message was not shown: ' + $one)
+        return
+    }
+    try { [System.Windows.Forms.MessageBox]::Show($Text, $Title, 'OK', $Icon) | Out-Null } catch { }
+}
+
 function Show-Error {
     param([string]$What, $Err)
     $msg = ''
@@ -9513,9 +9565,7 @@ function Show-Error {
     }
     Log-Line ('ERROR ' + $What + ': ' + $msg)
     Set-Ready ($What + ' ' + $msg)
-    try {
-        [System.Windows.Forms.MessageBox]::Show(($What + "`r`n`r`n" + $msg), 'PC Care', 'OK', 'Error') | Out-Null
-    } catch { }
+    Show-Notice ($What + "`r`n`r`n" + $msg) 'PC Care' 'Error'
 }
 
 function Find-DeviceForUpdate {
@@ -11481,6 +11531,8 @@ $lvUpdates.Add_ItemChecked({
 })
 
 $form.Add_Shown({
+    # the render path drives the window itself, in an order it can photograph
+    if ($script:RenderMode) { return }
     try { $form.Activate() } catch { }
     try { On-Shown } catch { Show-Error 'Startup failed.' $_ }
     try { Start-UpdateCheck } catch { }
@@ -11495,6 +11547,220 @@ $form.Add_FormClosing({
         }
     } catch { }
 })
+
+# =====================================================================
+# Render mode: build the real window, draw it, write the pictures, leave.
+# This exists because every claim about this window used to rest on a copy of
+# it drawn by a different program. Here the form itself is asked to draw, on a
+# machine that may have nobody in front of it: a build runner.
+# Nothing is installed, nothing is sent, no dialog is opened, no key is read.
+# =====================================================================
+function Get-BitmapInk {
+    # How much of a drawn bitmap is actually drawn. A draw that produced
+    # nothing is the failure this is here to catch, so the pixels are checked
+    # and not just the size of the file.
+    param($Bitmap, [int]$Step = 6)
+    $w = 0
+    $h = 0
+    try { $w = [int]$Bitmap.Width; $h = [int]$Bitmap.Height } catch { return @{ colors = 0; ink = 0 } }
+    if ($w -le 0 -or $h -le 0) { return @{ colors = 0; ink = 0 } }
+    $seen = @{}
+    $total = 0
+    $ink = 0
+    for ($y = 0; $y -lt $h; $y += $Step) {
+        for ($x = 0; $x -lt $w; $x += $Step) {
+            $c = $null
+            try { $c = $Bitmap.GetPixel($x, $y) } catch { continue }
+            $total = $total + 1
+            $k = ([string]$c.R + ',' + [string]$c.G + ',' + [string]$c.B)
+            if (-not $seen.ContainsKey($k)) { $seen[$k] = 1 }
+            # the sheet is cleared to magenta first, so anything still magenta
+            # is a part of the window that was never drawn
+            if (-not ($c.R -eq 255 -and $c.G -eq 0 -and $c.B -eq 255)) { $ink = $ink + 1 }
+        }
+    }
+    $pct = 0
+    if ($total -gt 0) { $pct = [int][math]::Round(100.0 * $ink / $total) }
+    return @{ colors = $seen.Count; ink = $pct }
+}
+
+function Invoke-RenderShots {
+    $dir = [string]$script:RenderOut
+    if (-not $dir) { $dir = Join-Path ([System.IO.Path]::GetTempPath()) 'pc-care-renders' }
+    try { $dir = [System.IO.Path]::GetFullPath($dir) } catch { }
+    try { $null = New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop } catch {
+        Write-Host ('RENDER FAILED: the output folder could not be made: ' + $dir)
+        return 2
+    }
+
+    $facts = [ordered]@{}
+    $facts['mode'] = 'Render'
+    $facts['version'] = [string]$ScriptVersion
+    $facts['lang'] = [string]$script:Lang
+    $facts['outDir'] = $dir
+    $facts['powershell'] = [string]$PSVersionTable.PSVersion.ToString()
+    $facts['os'] = [Environment]::OSVersion.VersionString
+    $facts['userInteractive'] = [bool][Environment]::UserInteractive
+    $facts['sessionId'] = ''
+    try { $facts['sessionId'] = [string](Get-Process -Id $PID).SessionId } catch { }
+    $facts['screen'] = ''
+    try { $facts['screen'] = ([string][System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Width + 'x' + [string][System.Windows.Forms.Screen]::PrimaryScreen.Bounds.Height) } catch { }
+    $facts['shown'] = 'no'
+    $facts['strategy'] = ''
+    $facts['dpi'] = ''
+    $facts['error'] = ''
+    $facts['shots'] = @()
+
+    $pump = {
+        param([int]$Ms)
+        $until = (Get-Date).AddMilliseconds($Ms)
+        while ((Get-Date) -lt $until) {
+            try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+            Start-Sleep -Milliseconds 50
+        }
+    }
+
+    # ---- can this session show a window at all? A runner may not have a
+    # desktop in front of it. Showing is the truest test; if it is refused,
+    # creating the controls without a window is enough for a draw.
+    $built = $false
+    try {
+        $form.Show()
+        $facts['shown'] = 'yes'
+        $facts['strategy'] = 'show'
+        $built = $true
+    } catch {
+        $facts['error'] = [string]$_.Exception.Message
+        Log-Line ('render: the window could not be shown: ' + [string]$_.Exception.Message)
+        try {
+            $form.CreateControl()
+            $null = $form.Handle
+            $facts['strategy'] = 'create'
+            $built = $true
+        } catch {
+            $facts['error'] = [string]$facts['error'] + ' | create: ' + [string]$_.Exception.Message
+            Log-Line ('render: the controls could not be created either: ' + [string]$_.Exception.Message)
+        }
+    }
+
+    if (-not $built) {
+        $facts['error'] = [string]$facts['error'] + ' | the form could not be built'
+        try {
+            $json = ($facts | ConvertTo-Json -Depth 6)
+            [System.IO.File]::WriteAllText((Join-Path $dir 'render-summary.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
+        } catch { }
+        Write-Host 'RENDER FAILED: the window could not be built in this session.'
+        Write-Host ('  error: ' + [string]$facts['error'])
+        return 2
+    }
+
+    try { $facts['dpi'] = [string]$form.DeviceDpi } catch { }
+    try { $form.PerformLayout() } catch { }
+    & $pump 700
+
+    # the device list is read here, exactly as the window does it on opening
+    try { On-Shown } catch { Log-Line ('render: the device list could not be read: ' + [string]$_.Exception.Message) }
+    & $pump 400
+
+    if ($script:RenderScan) {
+        try {
+            Start-Search
+            $until = (Get-Date).AddSeconds(240)
+            while ($S['Busy'] -and (Get-Date) -lt $until) { & $pump 250 }
+            Log-Line 'render: the update search finished'
+        } catch {
+            Log-Line ('render: the update search could not run: ' + [string]$_.Exception.Message)
+        }
+    }
+
+    $blank = 0
+    foreach ($key in @('devices', 'health', 'maint', 'report')) {
+        $shot = [ordered]@{ tab = $key; file = ''; width = 0; height = 0; bytes = 0; colors = 0; ink = 0; ok = $false; error = '' }
+        # a screen refuses to build while the program thinks it is busy, and a
+        # refusal would leave an empty tab. Nothing is running here: clear it.
+        try { $S['Busy'] = $false } catch { }
+        try {
+            Set-MainTab -Key $key
+        } catch {
+            $shot['error'] = [string]$_.Exception.Message
+            Log-Line ('render: the tab ' + $key + ' could not be built: ' + [string]$_.Exception.Message)
+        }
+        & $pump 900
+        try { $form.Refresh() } catch { }
+        & $pump 250
+
+        $w = 0
+        $h = 0
+        try { $w = [int]$form.ClientSize.Width; $h = [int]$form.ClientSize.Height } catch { }
+        if ($w -lt 10 -or $h -lt 10) {
+            $shot['error'] = 'the window has no size'
+            $facts['shots'] = @($facts['shots']) + $shot
+            $blank = $blank + 1
+            continue
+        }
+
+        $bmp = $null
+        try {
+            $bmp = New-Object System.Drawing.Bitmap($w, $h)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::Magenta)
+            $g.Dispose()
+            $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
+            $form.DrawToBitmap($bmp, $rect)
+            $ink = Get-BitmapInk -Bitmap $bmp
+            $shot['colors'] = [int]$ink.colors
+            $shot['ink'] = [int]$ink.ink
+            $shot['width'] = $w
+            $shot['height'] = $h
+
+            $name = 'pc-care-' + [string]$script:Lang + '-' + $key + '.png'
+            $path = Join-Path $dir $name
+            $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+            $shot['file'] = $name
+            try { $shot['bytes'] = [int](Get-Item -LiteralPath $path).Length } catch { }
+            # drawn means: it has real colours in it, and most of it is not the
+            # magenta sheet underneath
+            if ([int]$shot['colors'] -ge 8 -and [int]$shot['ink'] -ge 60) { $shot['ok'] = $true }
+            else { $blank = $blank + 1 }
+        } catch {
+            $shot['error'] = [string]$_.Exception.Message
+            Log-Line ('render: the tab ' + $key + ' could not be drawn: ' + [string]$_.Exception.Message)
+            $blank = $blank + 1
+        } finally {
+            if ($null -ne $bmp) { try { $bmp.Dispose() } catch { } }
+        }
+        $facts['shots'] = @($facts['shots']) + $shot
+        Write-Host ('  ' + [string]$shot['tab'] + ': ' + [string]$shot['file'] + ' ' + [string]$shot['width'] + 'x' + [string]$shot['height'] + ', ' + [string]$shot['colors'] + ' colours, ' + [string]$shot['ink'] + '% drawn, ok=' + [string]$shot['ok'] + $(if ([string]$shot['error']) { ', ' + [string]$shot['error'] } else { '' }))
+    }
+
+    try { $json = ($facts | ConvertTo-Json -Depth 6); [System.IO.File]::WriteAllText((Join-Path $dir 'render-summary.json'), $json, (New-Object System.Text.UTF8Encoding($false))) } catch { }
+
+    Write-Host ('render: ' + [string]$script:Lang + ', shown=' + [string]$facts['shown'] + ', strategy=' + [string]$facts['strategy'] + ', dpi=' + [string]$facts['dpi'] + ', screen=' + [string]$facts['screen'] + ', userInteractive=' + [string]$facts['userInteractive'])
+    if ($blank -gt 0) {
+        Write-Host ('RENDER INCOMPLETE: ' + [string]$blank + ' of 4 pictures came out blank. The window was built but nothing was drawn into it.')
+        return 3
+    }
+    Write-Host 'RENDER OK: four pictures, all of them drawn.'
+    return 0
+}
+
+if ($Mode -eq 'Render') {
+    $renderCode = 4
+    try {
+        $renderCode = [int](Invoke-RenderShots)
+    } catch {
+        $m = ''
+        try { $m = [string]$_.Exception.Message } catch { $m = 'unknown' }
+        Log-Line ('render: stopped by an error: ' + $m)
+        Write-Host ('RENDER FAILED: ' + $m)
+        $renderCode = 4
+    }
+    Log-Line ('render: finished with code ' + [string]$renderCode)
+    try { if ($S['Timer']) { $S['Timer'].Stop() } } catch { }
+    try { if ($S['UpdateTimer']) { $S['UpdateTimer'].Stop() } } catch { }
+    try { $form.Dispose() } catch { }
+    exit $renderCode
+}
 
 try {
     [System.Windows.Forms.Application]::Run($form)
