@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty, sample, switch, wear, journal, lists, listsbat, listspc]
+        shot: [real, empty, sample, switch, wear, journal, lists, listsbat, listspc, liststop]
     steps:
       - uses: actions/checkout@v4
 
@@ -108,6 +108,7 @@ jobs:
           # different heights in the same stack, so each gets its own scroll position
           if ($env:SHOT -eq 'listsbat') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 380 }
           if ($env:SHOT -eq 'listspc') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 1250 }
+          if ($env:SHOT -eq 'liststop') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 1080 }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE
