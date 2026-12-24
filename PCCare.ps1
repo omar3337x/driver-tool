@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.14
+  PC Care 1.21.15
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -98,7 +98,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.14'
+$ScriptVersion = '1.21.15'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -6160,6 +6160,10 @@ function Get-HealthModel {
                 # a photograph of a number this machine does not have. It says so
                 # on the card and in the log, and it exists only in render mode.
                 $wearNum = [double]$script:RenderWear
+                # the printed number and the "From Windows" line read this same
+                # counter, so a forced value has to replace it: a red 92% bar
+                # beside a printed 0% is a picture that argues with itself
+                $c['wear'] = @{ status = 'available'; value = ([string]$script:RenderWear + '%'); source = 'render' }
                 Log-Line ('render: the disk wear was forced to ' + [string]$script:RenderWear + '% so the colour can be seen')
             }
             $wearLvl = 'ok'
@@ -8011,7 +8015,10 @@ $mirrorHeader = {
 $placeVersion = {
     try {
         $x = [int]$lblSub.Right + 12
-        if ($arUi) { $x = [int]$lblSub.Left - 12 - [int]$lblVersion.Width }
+        # the language now, not the one the window was built in: this is the
+        # last place in the header row that read a build-time value, and after a
+        # switch it put the version label past the edge, under the badge
+        if (Test-ArabicMode) { $x = [int]$lblSub.Left - 12 - [int]$lblVersion.Width }
         # only when it moves, or laying the label out would ask for another
         # layout for ever
         if ([int]$lblVersion.Left -ne $x) {
@@ -8552,6 +8559,9 @@ function Set-UiDirection {
         if ($Mirror) { $btnDevAgain.Left = (916 - 16 - 150) } else { $btnDevAgain.Left = 16 }
     } catch { }
     try { & $mirrorHeader } catch { }
+    # the column widths are fitted to the headers, and the headers just changed
+    try { Fit-ListColumns $lvDevices } catch { }
+    try { Fit-ListColumns $lvUpdates } catch { }
 }
 
 function Apply-Language {
