@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty, sample, switch, wear, journal]
+        shot: [real, empty, sample, switch, wear, journal, lists]
     steps:
       - uses: actions/checkout@v4
 
@@ -99,6 +99,9 @@ jobs:
           # the undo button only exists when the journal has an install in it, so the
           # record and its backup folder are written in render mode for this shot
           if ($env:SHOT -eq 'journal') { $renderArgs['RenderJournal'] = $true }
+          # a runner has no battery and no startup entries worth photographing, so the
+          # sample battery and startup list are filled through the real drawing path
+          if ($env:SHOT -eq 'lists') { $renderArgs['RenderSampleLists'] = $true }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE

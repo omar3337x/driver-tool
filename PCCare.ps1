@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.18
+  PC Care 1.21.19
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -71,7 +71,12 @@ param(
     # Render mode only: write one made-up install record so the undo button can
     # be photographed in the state a real user would see it. The record and the
     # backup folder it points at are created here and say so in the log.
-    [switch]$RenderJournal
+    [switch]$RenderJournal,
+
+    # Render mode only: fill the startup list and the battery estimate with
+    # samples through the same drawing path, so their sentences can be
+    # photographed on a machine that has neither. Logged as forced.
+    [switch]$RenderSampleLists
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -95,6 +100,7 @@ $script:RenderMode = ($Mode -eq 'Render')
 $script:RenderSwitchTo = [string]$RenderSwitchTo
 $script:RenderWear = [int]$RenderWear
 $script:RenderJournal = [bool]$RenderJournal
+$script:RenderSampleLists = [bool]$RenderSampleLists
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
@@ -104,7 +110,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.18'
+$ScriptVersion = '1.21.19'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -672,6 +678,19 @@ $script:Str['snap.defOff'] = @{ en = 'Real-time protection was on at the last ch
 $script:Str['snap.defOn'] = @{ en = 'Real-time protection is on again.'; ar = 'الحماية اللحظية رجعت شغالة.' }
 $script:Str['snap.blOn'] = @{ en = 'Disk encryption is on now; it was off at the last check.'; ar = 'تشفير القرص شغال دلوقتي، وكان مقفول في آخر فحص.' }
 $script:Str['snap.blOff'] = @{ en = 'Disk encryption is off now; it was on at the last check.'; ar = 'تشفير القرص مقفول دلوقتي، وكان شغال في آخر فحص.' }
+$script:Str['sample.battery'] = @{ en = 'Sample battery'; ar = 'بطارية نموذج' }
+$script:Str['sample.start1'] = @{ en = 'Contoso Sync'; ar = 'كونتوسو سينك' }
+$script:Str['sample.start2'] = @{ en = 'Fabrikam Updater'; ar = 'فابريكام أبديتر' }
+$script:Str['sample.start3'] = @{ en = 'Northwind Tray'; ar = 'نورثويند تري' }
+$script:Str['sample.start4'] = @{ en = 'Old Game Launcher'; ar = 'لانشر لعبة قديم' }
+$script:Str['start.item'] = @{ en = '{0}  ·  {1}  ·  {2}'; ar = '{0}  ·  {1}  ·  {2}' }
+$script:Str['start.on'] = @{ en = 'starts with the PC'; ar = 'بيقوم مع الجهاز' }
+$script:Str['start.off'] = @{ en = 'turned off'; ar = 'متقفّل' }
+$script:Str['start.noPub'] = @{ en = 'publisher not stated'; ar = 'الشركة مش مكتوبة' }
+$script:Str['start.more'] = @{ en = 'and {0} more in Task Manager.'; ar = 'و{0} كمان في Task Manager.' }
+$script:Str['cd.timeLeft'] = @{ en = 'Time left'; ar = 'الوقت الباقي' }
+$script:Str['cd.min'] = @{ en = 'min'; ar = 'دقيقة' }
+$script:Str['cd.noTime'] = @{ en = 'Windows is not reporting a time left right now, so there is no number to show.'; ar = 'ويندوز مش بيقول الوقت الباقي دلوقتي، فمفيش رقم أوريه.' }
 $script:Str['start.count'] = @{ en = 'Startup apps'; ar = 'برامج بتقوم مع الجهاز' }
 $script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = '{0} برنامج بيقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
 $script:Str['start.none'] = @{ en = 'Nothing is set to start with this PC.'; ar = 'مفيش حاجة مضبوطة تقوم مع الجهاز.' }
@@ -5320,12 +5339,34 @@ function Get-PowerAtStop {
 
 function Get-HealthBattery {
     $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = ''; source = 'powercfg /batteryreport /XML'; status = 'unavailable'; values = @{}; usage = (New-Object System.Collections.ArrayList) }
+
+    if ($script:RenderMode -and $script:RenderSampleLists) {
+        # a battery this machine does not have, drawn by the real code. The run
+        # time is deliberately not a round number: a wrong format shows at once.
+        $rec.present = $true
+        $rec.name = (T 'sample.battery')
+        $rec.design = 100000
+        $rec.full = 87000
+        $rec.healthPct = 87
+        $rec.charge = '61'
+        $rec.runTime = '107'
+        $rec.values['healthPct'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @('87')) -Source 'sample')
+        $rec.values['charge'] = (New-HealthValue -Value (T-Fmt 'diag.pct' @('61')) -Source 'sample')
+        Log-Line 'render: the battery is a sample (87% health, 107 minutes left), not this machine'
+        return $rec
+    }
     $b = @()
     try { $b = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop) } catch { $b = @() }
     if ($b.Count -eq 0) { return $rec }
     $rec.present = $true
     try { $rec.name = [string]$b[0].Name } catch { }
     try { if ($null -ne $b[0].EstimatedChargeRemaining) { $rec.charge = [string]$b[0].EstimatedChargeRemaining } } catch { }
+    # Windows reports a run time in minutes, and uses a huge sentinel when it
+    # has no estimate. That sentinel is not a number, it is "unknown".
+    try {
+        $rt = [int64]$b[0].EstimatedRunTime
+        if ($rt -gt 0 -and $rt -lt 100000) { $rec.runTime = [string]$rt }
+    } catch { }
 
     $xmlPath = ''
     try { $xmlPath = Join-Path ([System.IO.Path]::GetTempPath()) ('dt-battery-' + [guid]::NewGuid().ToString('N') + '.xml') } catch { $xmlPath = '' }
@@ -6274,6 +6315,18 @@ function Get-StartupApps {
     # what starts with the machine, read only. Never a switch.
     $items = New-Object System.Collections.ArrayList
     $ok = $false
+    if ($script:RenderMode -and $script:RenderSampleLists) {
+        # four entries through the real drawing path: two that start with the
+        # machine, two that were turned off, each with a publisher
+        $sample = @(
+            @{ name = (T 'sample.start1'); publisher = 'Contoso Ltd'; enabled = $true },
+            @{ name = (T 'sample.start2'); publisher = 'Fabrikam Inc'; enabled = $false },
+            @{ name = (T 'sample.start3'); publisher = 'Northwind Traders'; enabled = $true },
+            @{ name = (T 'sample.start4'); publisher = ''; enabled = $false }
+        )
+        Log-Line 'render: the startup list is four samples (two on, two off), not this machine'
+        return @{ ok = $true; count = @($sample).Count; items = @($sample) }
+    }
     foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run',
                      'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run',
                      'HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run')) {
@@ -6297,7 +6350,51 @@ function Get-StartupApps {
             }
         } catch { }
     }
-    return @{ ok = $ok; count = @($items).Count; items = @($items) }
+    # Whether each one is enabled lives in StartupApproved, not in Run: the
+    # first byte of the value is even when it starts with Windows and odd when
+    # it was turned off in Task Manager.
+    $approved = @{}
+    $pairs = @(
+        @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'),
+        @('HKLM:\Software\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'),
+        @('HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32')
+    )
+    foreach ($pair in $pairs) {
+        try {
+            $p = Get-ItemProperty -Path ([string]$pair[1]) -ErrorAction Stop
+            foreach ($pr in @($p.PSObject.Properties)) {
+                if ([string]$pr.Name -like 'PS*') { continue }
+                $bytes = $null
+                try { $bytes = [byte[]]$pr.Value } catch { $bytes = $null }
+                $on = $true
+                if ($bytes -and $bytes.Count -gt 0) { if (($bytes[0] % 2) -eq 1) { $on = $false } }
+                $approved[([string]$pair[0] + '|' + [string]$pr.Name)] = $on
+            }
+        } catch { }
+    }
+    $out = @()
+    foreach ($it in @($items)) {
+        $on = $true
+        try {
+            $key = ([string]$it.where + '|' + [string]$it.name)
+            if ($approved.ContainsKey($key)) { $on = [bool]$approved[$key] }
+        } catch { $on = $true }
+        # the publisher is the one Windows records on the file, when the command
+        # names a file that still exists
+        $pub = ''
+        try {
+            $cmd = [string]$it.command
+            $exe = ''
+            if ($cmd -match '^\s*"([^"]+\.exe)"') { $exe = $matches[1] }
+            elseif ($cmd -match '^\s*([^\s]+\.exe)') { $exe = $matches[1] }
+            if ($exe -and (Test-Path -LiteralPath $exe)) {
+                $vi = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo
+                if ($vi -and $vi.CompanyName) { $pub = [string]$vi.CompanyName }
+            }
+        } catch { $pub = '' }
+        $out = $out + @{ name = [string]$it.name; publisher = $pub; enabled = $on }
+    }
+    return @{ ok = $ok; count = @($out).Count; items = @($out) }
 }
 
 function Get-HealthModel {
@@ -6493,6 +6590,13 @@ function Get-HealthModel {
         try { $hp = [int]$b.healthPct } catch { $hp = -1 }
         if ($hp -ge 0) {
             $null = $battMetrics.Add((New-Metric -Value ([string]$hp) -Unit (T 'cd.pct') -Label (T 'cd.battHealth') -Pct $hp))
+            $rtText = ''
+            try { $rtText = [string]$H.battery.runTime } catch { $rtText = '' }
+            if ($rtText) {
+                $null = $battMetrics.Add((New-Metric -Value $rtText -Unit (T 'cd.min') -Label (T 'cd.timeLeft')))
+            } else {
+                $null = $battLines.Add((T 'cd.noTime'))
+            }
             if ($hp -ge 80) { $battLevel = 'ok'; $null = $battLines.Add((T 'cd.battGood')) }
             elseif ($hp -ge 60) { $battLevel = 'warn'; $null = $battLines.Add((T 'cd.battWatch')) }
             else { $battLevel = 'bad'; $null = $battLines.Add((T 'cd.battBad')) }
@@ -6780,6 +6884,19 @@ function Get-HealthModel {
             $startCount = [int]$startApps.count
             $null = $pcMetrics.Add((New-Metric -Value ([string]$startCount) -Unit '' -Label (T 'start.count')))
             if ($startCount -gt 0) { $null = $pcLines.Add((T-Fmt 'start.line' @([string]$startCount))) }
+            # names, publisher and whether it starts with the PC. No opinion
+            # about which ones are safe to turn off: that is his call, not ours.
+            $shown = 0
+            foreach ($sa in @($startApps.items)) {
+                if ($shown -ge 5) { break }
+                $shown = $shown + 1
+                $pubText = [string]$sa.publisher
+                if (-not $pubText) { $pubText = (T 'start.noPub') }
+                $state = (T 'start.off')
+                if ([bool]$sa.enabled) { $state = (T 'start.on') }
+                $null = $pcLines.Add((T-Fmt 'start.item' @([string]$sa.name, $pubText, $state)))
+            }
+            if ($startCount -gt $shown) { $null = $pcLines.Add((T-Fmt 'start.more' @([string]$startCount - $shown))) }
             else { $null = $pcLines.Add((T 'start.none')) }
             $pcActions = @()
             $pcActions += @{ key = 'taskmgr'; label = (T 'act.taskmgr'); why = (T 'act.taskmgrWhy') }

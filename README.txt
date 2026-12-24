@@ -1,4 +1,4 @@
-﻿PC Care 1.21.18
+﻿PC Care 1.21.19
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,16 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.19
+- The startup list is named: the first five programs that start with the PC,
+  each with its publisher and whether it is enabled or turned off, and how many
+  more there are. Whether a program is enabled comes from the same place Task
+  Manager gets it. The program does not say which ones are safe to turn off:
+  that is your call, and it is made in Task Manager.
+- The battery card shows the time Windows estimates is left, in minutes. When
+  Windows is not reporting an estimate the card says so; it never shows a zero
+  in place of an unknown.
 
 What is new in 1.21.18
 - The maintenance repair and the Windows Update repair now take a restore
