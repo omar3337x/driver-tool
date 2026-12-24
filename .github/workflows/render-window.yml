@@ -50,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty, sample, switch, wear, journal, lists]
+        shot: [real, empty, sample, switch, wear, journal, lists, listsbat, listspc]
     steps:
       - uses: actions/checkout@v4
 
@@ -104,6 +104,10 @@ jobs:
           # the battery and the startup list live on cards below the first screen of the
           # health tab, so this shot fills the samples and then scrolls the stack down
           if ($env:SHOT -eq 'lists') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 600 }
+          # the battery card and the This PC card (which carries the startup list) sit at
+          # different heights in the same stack, so each gets its own scroll position
+          if ($env:SHOT -eq 'listsbat') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 380 }
+          if ($env:SHOT -eq 'listspc') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 1250 }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE
