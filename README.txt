@@ -1,4 +1,4 @@
-﻿PC Care 1.21.15
+﻿PC Care 1.21.17
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,28 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.17
+- The undo has a button of its own on the Devices card, and it is only there
+  when there is something to undo: the record has a line, the backup folder it
+  used is still there, and the package is in it. When it has done its job the
+  line is spent and the button goes away again. The right-click item is still
+  there as a second route.
+- The build machine can write a made-up install record so the button can be
+  photographed in the state a real user sees.
+
+What is new in 1.21.16
+- A driver install can be undone. Right-click a device and choose "Undo the
+  last driver install": it asks first, then puts the driver that was there
+  before back with Windows' own pnputil, using the package the backup already
+  holds. It then reads the device to see whether the version really went back,
+  instead of trusting the command's exit code.
+- The program now keeps a record of the driver installs it makes itself: which
+  device, which version went on, which version was there before, and the backup
+  folder that install used. That record is what the undo reads.
+- It only knows about installs it made itself. With no record yet it says so
+  instead of suggesting nothing was ever installed, and when the backup folder
+  it needs is gone it names the folder it looked for.
 
 What is new in 1.21.15
 - After a language change the version label stays in the header where it

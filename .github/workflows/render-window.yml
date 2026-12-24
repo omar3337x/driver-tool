@@ -15,6 +15,8 @@ name: render-window
 # seen after a switch rather than in a window that started in that language, and
 # once with -RenderWear 92, which forces the disk wear in render mode only so the
 # amber and red branches of the wear bar can be seen instead of a 0% sliver.
+# once with -RenderJournal, which writes one made-up install record and a temp
+# backup folder so the undo button is drawn in the state a user would see it.
 # The five sets go to separate folders.
 #
 # Exit codes from the render, so a failure says which failure it was:
@@ -48,7 +50,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty, sample, switch, wear]
+        shot: [real, empty, sample, switch, wear, journal]
     steps:
       - uses: actions/checkout@v4
 
@@ -94,6 +96,9 @@ jobs:
           # the wear colour branch only exists on a worn disk, which no runner has, so the
           # value is forced in render mode and the card says so in the log
           if ($env:SHOT -eq 'wear') { $renderArgs['RenderWear'] = 92 }
+          # the undo button only exists when the journal has an install in it, so the
+          # record and its backup folder are written in render mode for this shot
+          if ($env:SHOT -eq 'journal') { $renderArgs['RenderJournal'] = $true }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE

@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.15
+  PC Care 1.21.17
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -66,7 +66,12 @@ param(
     # Render mode only: draw the disk wear as this percentage instead of the
     # real one. The runner's disk reports 0%, so the amber and red branches of
     # the wear bar never run there and their colour cannot be photographed.
-    [int]$RenderWear = -1
+    [int]$RenderWear = -1,
+
+    # Render mode only: write one made-up install record so the undo button can
+    # be photographed in the state a real user would see it. The record and the
+    # backup folder it points at are created here and say so in the log.
+    [switch]$RenderJournal
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -89,6 +94,7 @@ if (-not $Lang -and $env:DRIVERTOOL_LANG) { $Lang = [string]$env:DRIVERTOOL_LANG
 $script:RenderMode = ($Mode -eq 'Render')
 $script:RenderSwitchTo = [string]$RenderSwitchTo
 $script:RenderWear = [int]$RenderWear
+$script:RenderJournal = [bool]$RenderJournal
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
@@ -98,7 +104,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.15'
+$ScriptVersion = '1.21.17'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -1056,6 +1062,18 @@ $script:Str['act.hardware'] = @{ en = 'look for the hardware again'; ar = 'ند�
 $script:Str['act.resource'] = @{ en = 'explain it: BIOS, firmware or a conflict, not a driver install'; ar = 'شرح بس: BIOS أو firmware أو تعارض، مش تثبيت درايفر' }
 $script:Str['act.blocked'] = @{ en = 'explain it: signature or block list, not a missing file'; ar = 'شرح بس: توقيع أو block list، مش ملف ناقص' }
 $script:Str['act.other'] = @{ en = 'restart the device once, then the official page'; ar = 'ريستارت للجهاز مرة، وبعدها الصفحة الرسمية' }
+$script:Str['undo.none'] = @{ en = 'Nothing to undo: this program only knows about driver installs it made itself, and it has not made one yet.'; ar = 'مفيش حاجة أرجّعها: البرنامج ده مابيعرفش غير التثبيتات اللي عملها هو، ولسه ماعملش ولا واحد.' }
+$script:Str['undo.missingFolder'] = @{ en = 'Cannot undo this: the backup it used is no longer at {0}.'; ar = 'مش قادر أرجّع ده: النسخة الاحتياطية اللي استخدمها مابقيتش موجودة في {0}.' }
+$script:Str['undo.missingInf'] = @{ en = 'Cannot undo this: the package it needs ({0}) is not in the backup at {1}.'; ar = 'مش قادر أرجّع ده: الحزمة اللي محتاجها ({0}) مش موجودة في النسخة الاحتياطية في {1}.' }
+$script:Str['undo.noInf'] = @{ en = 'Cannot undo this: the record of that install does not say which driver package was there before {0}.'; ar = 'مش قادر أرجّع ده: السجل بتاع التثبيت ده مابيقولش أنهي حزمة درايفر كانت قبل {0}.' }
+$script:Str['undo.confirmTitle'] = @{ en = 'Undo the last driver install?'; ar = 'أرجّع آخر تثبيت درايفر؟' }
+$script:Str['undo.confirmBody'] = @{ en = 'Put the driver that was on {0} back: version {1}.' + "`r`n`r`n" + 'The package is the one in the backup folder, at {2}.' + "`r`n`r`n" + 'PC Care will run Windows own pnputil on that file. No other device and no other file is touched. The PC may need a restart.'; ar = 'هرجّع الدرايفر اللي كان على {0}: إصدار {1}.' + "`r`n`r`n" + 'الحزمة هي اللي في فولدر النسخة الاحتياطية، في {2}.' + "`r`n`r`n" + 'PC Care هيشغّل pnputil بتاع ويندوز على الملف ده. مفيش جهاز تاني ولا ملف تاني هيتلمس. وممكن الكمبيوتر يحتاج ريستارت.' }
+$script:Str['undo.running'] = @{ en = 'Putting the earlier driver back...'; ar = 'برجّع الدرايفر القديم…' }
+$script:Str['undo.done'] = @{ en = 'The earlier driver is back on {0}: version {1}.'; ar = 'الدرايفر القديم رجع على {0}: إصدار {1}.' }
+$script:Str['undo.notBack'] = @{ en = 'The undo ran but {0} is still on version {1}. Windows kept the newer driver; Device Manager can force the older one.'; ar = 'التراجع اشتغل بس {0} لسه على إصدار {1}. ويندوز خلا الدرايفر الأحدث؛ Device Manager يقدر يفرض الأقدم.' }
+$script:Str['undo.failed'] = @{ en = 'The undo did not run: {0}'; ar = 'التراجع ماشتغلش: {0}' }
+$script:Str['btn.undo'] = @{ en = 'Undo the last install'; ar = 'أرجّع آخر تثبيت' }
+$script:Str['menu.undo'] = @{ en = 'Undo the last driver install'; ar = 'أرجّع آخر تثبيت درايفر' }
 $script:Str['plan.offPurpose.label'] = @{ en = 'This device is off on purpose'; ar = 'الجهاز ده متوقف عن قصد' }
 $script:Str['plan.offPurpose.why'] = @{ en = 'Windows says it is disabled. That is a choice, not a fault, so nothing here turns it back on. Use Device Manager if you want it enabled.'; ar = 'ويندوز بيقول إنه متوقف. ده اختيار مش عطل، فمفيش حاجة هنا بترجّعه شغّال. لو عايزه يشتغل استخدم Device Manager.' }
 $script:Str['plan.notThere.label'] = @{ en = 'This device is not connected'; ar = 'الجهاز ده مش موصول' }
@@ -1978,11 +1996,22 @@ function Get-SystemFacts {
     }
 }
 
+function Update-UndoButton {
+    # A control that only exists when it can do something cannot crowd a full
+    # row, and it tells him the program has something to offer without a
+    # right-click. The hint steps aside while the button is there.
+    $show = $false
+    try { $show = [bool](Get-UndoPlan).ok } catch { $show = $false }
+    try { $btnUndo.Visible = $show } catch { }
+    try { if ($show) { $lblDevHint.Visible = $false } } catch { }
+}
+
 function Update-DeviceScreen {
     # Everything that follows a device read: the list, the counts, the line at
     # the bottom and the empty card. The first read, the background ask and the
     # Ask again button all come through here, so all three say the same thing.
     Fill-DeviceList
+    Update-UndoButton
     $items = @()
     try { $items = @($S['Devices']) } catch { $items = @() }
     $prob = 0
@@ -2822,6 +2851,107 @@ function New-DriverBackup {
     $rec['seconds'] = [int]$sw.Elapsed.TotalSeconds
     $rec['ok'] = $true
     return $rec
+}
+
+function Get-InstallJournalPath {
+    $dir = ''
+    try { $dir = Get-DataDir } catch { $dir = '' }
+    if (-not $dir) { return '' }
+    return (Join-Path $dir 'driver-installs.json')
+}
+
+function Get-InstallJournal {
+    # The record of installs this program made itself. The backup folder holds
+    # packages, not a history: nothing in it says which device got which driver,
+    # so this file is the only honest source for an undo.
+    $path = Get-InstallJournalPath
+    if (-not $path) { return @() }
+    try {
+        if (-not (Test-Path -LiteralPath $path)) { return @() }
+        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        if (-not $raw.Trim()) { return @() }
+        return @($raw | ConvertFrom-Json)
+    } catch { return @() }
+}
+
+function Add-InstallJournal {
+    param($Entries)
+    $list = @($Entries)
+    if ($list.Count -eq 0) { return }
+    $path = Get-InstallJournalPath
+    if (-not $path) { return }
+    $all = New-Object System.Collections.ArrayList
+    foreach ($e in @(Get-InstallJournal)) { if ($null -ne $e) { $null = $all.Add($e) } }
+    foreach ($e in $list) { if ($null -ne $e) { $null = $all.Add($e) } }
+    while ($all.Count -gt 20) { $all.RemoveAt(0) }
+    try {
+        $json = ConvertTo-Json -InputObject @($all.ToArray()) -Depth 5
+        [System.IO.File]::WriteAllText($path, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Log-Line ('install record: ' + [string]$list.Count + ' line(s) written to ' + $path)
+    } catch {
+        Warn-Line ('the install record could not be written: ' + $_.Exception.Message)
+    }
+}
+
+function Remove-LastInstallEntry {
+    # Once an install has been undone the line is spent: the next undo must not
+    # offer to roll back the same change again.
+    $path = Get-InstallJournalPath
+    if (-not $path) { return }
+    $all = @(Get-InstallJournal)
+    if ($all.Count -eq 0) { return }
+    $keep = @()
+    for ($i = 0; $i -lt $all.Count - 1; $i++) { $keep = $keep + $all[$i] }
+    try {
+        if ($keep.Count -eq 0) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue; return }
+        $json = ConvertTo-Json -InputObject @($keep) -Depth 5
+        [System.IO.File]::WriteAllText($path, $json, (New-Object System.Text.UTF8Encoding($false)))
+    } catch { Warn-Line ('the install record could not be shortened: ' + $_.Exception.Message) }
+}
+
+function Find-BackupInf {
+    # Both export methods put each package in its own folder named after the INF,
+    # so the file is looked for rather than assumed to be at the top.
+    param([string]$Folder, [string]$Name)
+    if (-not $Folder -or -not $Name) { return '' }
+    $direct = Join-Path $Folder $Name
+    if (Test-Path -LiteralPath $direct) { return $direct }
+    try {
+        $hit = Get-ChildItem -LiteralPath $Folder -Filter $Name -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { return [string]$hit.FullName }
+    } catch { }
+    return ''
+}
+
+function Get-UndoPlan {
+    # What an undo would do, or why it cannot. Never a bare "cannot": every
+    # refusal names the thing that is missing, so the sentence can be acted on.
+    $j = @(Get-InstallJournal)
+    if ($j.Count -eq 0) {
+        return @{ ok = $false; kind = 'none'; device = ''; line = (T 'undo.none') }
+    }
+    $last = $j[$j.Count - 1]
+    $device = ''
+    try { $device = [string]$last.device } catch { $device = '' }
+    $folder = ''
+    try { $folder = [string]$last.backup } catch { $folder = '' }
+    $inf = ''
+    try { $inf = [string]$last.inf } catch { $inf = '' }
+    $was = ''
+    try { $was = [string]$last.was } catch { $was = '' }
+    if (-not $folder -or -not (Test-Path -LiteralPath $folder)) {
+        return @{ ok = $false; kind = 'missing'; device = $device; line = (T-Fmt 'undo.missingFolder' @($folder)) }
+    }
+    if (-not $inf) {
+        return @{ ok = $false; kind = 'noinf'; device = $device; line = (T-Fmt 'undo.noInf' @($device)) }
+    }
+    $full = Find-BackupInf -Folder $folder -Name $inf
+    if (-not $full) {
+        return @{ ok = $false; kind = 'missing'; device = $device; line = (T-Fmt 'undo.missingInf' @($inf, $folder)) }
+    }
+    $inst = ''
+    try { $inst = [string]$last.instance } catch { $inst = '' }
+    return @{ ok = $true; kind = 'ok'; device = $device; inf = $full; folder = $folder; was = $was; instance = $inst; line = '' }
 }
 
 function Invoke-WorkerBackup {
@@ -8215,6 +8345,20 @@ $lblDevHint.Size = New-Object System.Drawing.Size(250, 18)
 $lblDevHint.Visible = $true
 $grpDevices.Controls.Add($lblDevHint)
 
+# only shown when the record says there is something to undo, so it never
+# crowds the row: it takes the space the right-click hint gives up
+$btnUndo = New-UiButton -Text (T 'btn.undo') -X 508 -Y 40 -W 190 -H 26
+$btnUndo.Visible = $false
+$grpDevices.Controls.Add($btnUndo)
+$btnUndo.Add_Click({
+    try {
+        Log-Line 'undo: pressed'
+        Start-DriverUndo
+    } catch {
+        Show-Error 'The last driver install could not be undone.' $_
+    }
+})
+
 $btnBackup = New-UiButton -Text (T 'btn.backup') -X 774 -Y 40 -W 158 -H 26
 $grpDevices.Controls.Add($btnBackup)
 
@@ -8297,10 +8441,22 @@ $null = $menuDev.Items.Add($miPage)
 $miCopy = New-Object System.Windows.Forms.ToolStripMenuItem
 $miCopy.Text = (T 'menu.copy')
 $null = $menuDev.Items.Add($miCopy)
+$miUndo = New-Object System.Windows.Forms.ToolStripMenuItem
+$miUndo.Text = (T 'menu.undo')
+$null = $menuDev.Items.Add($miUndo)
 $miInstall = New-Object System.Windows.Forms.ToolStripMenuItem
 $miInstall.Text = (T 'menu.installTicked')
 $null = $menuDev.Items.Add($miInstall)
 $lvDevices.ContextMenuStrip = $menuDev
+
+$miUndo.Add_Click({
+    try {
+        Log-Line 'undo: asked from the device menu'
+        Start-DriverUndo
+    } catch {
+        Show-Error 'The last driver install could not be undone.' $_
+    }
+})
 
 $miInstall.Add_Click({
     try {
@@ -8618,7 +8774,9 @@ function Apply-Language {
     try { $miFix.Text = (T 'menu.fix') } catch { }
     try { $miPage.Text = (T 'menu.page') } catch { }
     try { $miCopy.Text = (T 'menu.copy') } catch { }
+    try { $miUndo.Text = (T 'menu.undo') } catch { }
     try { $btnBackup.Text = (T 'btn.backup') } catch { }
+    try { $btnUndo.Text = (T 'btn.undo') } catch { }
     try { $btnLog.Text = (T 'btn.log') } catch { }
     try { $btnReport.Text = (T 'btn.report') } catch { }
     try { $btnClose.Text = (T 'btn.close') } catch { }
@@ -10683,6 +10841,31 @@ function Apply-InstallResult {
     }
     $S['InstallResults'] = $results
 
+    # One line per driver this run actually put on the machine, written now
+    # because this is the only moment the device, the version that was there and
+    # the backup folder are all known together.
+    $recs = @()
+    $bk = ''
+    try { if ($S['Backup']) { $bk = [string]$S['Backup']['folder'] } } catch { $bk = '' }
+    foreach ($r in $results) {
+        $code = -1
+        try { $code = [int]$r['code'] } catch { $code = -1 }
+        if (-not ($code -eq 2 -or $code -eq 3)) { continue }
+        $u = $null
+        try { foreach ($x in $S['Updates']) { if ([string]$x.Title -eq [string]$r['title']) { $u = $x; break } } } catch { $u = $null }
+        $dev = ''
+        $ver = ''
+        if ($u) { $dev = [string]$u.DeviceName; $ver = [string]$u.Version }
+        $inst = ''
+        $oldVer = ''
+        $oldInf = ''
+        foreach ($d in @($S['Before'])) {
+            if ($dev -and [string]$d.Name -eq $dev) { $inst = [string]$d.InstanceId; $oldVer = [string]$d.Version; $oldInf = [string]$d.Inf; break }
+        }
+        $recs = $recs + @{ time = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); device = $dev; instance = $inst; installed = $ver; was = $oldVer; inf = $oldInf; backup = $bk; title = [string]$r['title'] }
+    }
+    if ($recs.Count -gt 0) { Add-InstallJournal -Entries $recs }
+
     $S['Devices'] = Get-Inventory
     $S['Changes'] = Compare-Inventory -Before $S['Before'] -After $S['Devices']
     Fill-DeviceList
@@ -12055,6 +12238,69 @@ function Fix-SelectedDevice {
     Show-FixPanel -Device $it.Tag
 }
 
+function Start-DriverUndo {
+    # One press, one question, then Windows' own pnputil on a file that is
+    # already on this disk. Nothing runs until the question is answered yes, and
+    # the result is read from the device afterwards rather than from the exit code.
+    if ($S['Busy']) {
+        Set-Ready (T 'dlg.stillWorking')
+        return
+    }
+    $plan = Get-UndoPlan
+    if (-not $plan.ok) {
+        Log-Line ('undo: refused, ' + [string]$plan.kind + '. ' + [string]$plan.line)
+        Set-Ready ([string]$plan.line)
+        try { [System.Windows.Forms.MessageBox]::Show([string]$plan.line, (T 'undo.confirmTitle'), 'OK', 'Information') | Out-Null } catch { }
+        return
+    }
+    $body = (T-Fmt 'undo.confirmBody' @([string]$plan.device, [string]$plan.was, [string]$plan.folder))
+    $ans = 'No'
+    try { $ans = ([System.Windows.Forms.MessageBox]::Show($body, (T 'undo.confirmTitle'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+    Log-Line ('undo: the question was answered ' + $ans)
+    if ($ans -ne 'Yes') { return }
+
+    Set-Working (T 'undo.running')
+    try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+    $pnputil = ''
+    try { $pnputil = Join-Path $env:SystemRoot 'System32\pnputil.exe' } catch { $pnputil = '' }
+    $out = ''
+    $code = -1
+    try {
+        if (-not $pnputil -or -not (Test-Path -LiteralPath $pnputil)) { throw (New-Object System.Exception('pnputil.exe was not found in the Windows folder')) }
+        Log-Line ('undo: pnputil /add-driver "' + [string]$plan.inf + '" /install')
+        $out = (& $pnputil /add-driver ([string]$plan.inf) /install 2>&1 | Out-String)
+        $code = [int]$LASTEXITCODE
+    } catch {
+        $out = [string]$_.Exception.Message
+        $code = -1
+    }
+    foreach ($l in ($out -split "`r?`n")) { if ($l.Trim()) { Log-Line ('pnputil: ' + $l.Trim()) } }
+    Log-Line ('undo: pnputil exit code ' + [string]$code)
+
+    # the device says whether it went back, not the exit code
+    $S['Devices'] = Get-Inventory
+    Update-DeviceScreen
+    $now = ''
+    foreach ($d in @($S['Devices'])) {
+        if ([string]$plan.instance -and [string]$d.InstanceId -eq [string]$plan.instance) { $now = [string]$d.Version; break }
+    }
+    if ($code -ne 0) {
+        Set-Ready (T-Fmt 'undo.failed' @((Get-OneLine $out)))
+        Log-Line 'undo: failed'
+        return
+    }
+    if ($plan.was -and $now -and $now -ne $plan.was) {
+        Set-Ready (T-Fmt 'undo.notBack' @([string]$plan.device, $now))
+        Log-Line ('undo: pnputil said ok but the device is on ' + $now + ', not ' + [string]$plan.was)
+        return
+    }
+    Set-Ready (T-Fmt 'undo.done' @([string]$plan.device, $now))
+    Log-Line ('undo: done, ' + [string]$plan.device + ' is on ' + $now)
+    # the line is spent, and the button goes with it
+    Remove-LastInstallEntry
+    Update-UndoButton
+}
+
 function Start-BulkFix {
     if ($S['Busy']) { return }
 
@@ -12553,6 +12799,15 @@ function Invoke-RenderShots {
         } catch {
             Log-Line ('render: the update search could not run: ' + [string]$_.Exception.Message)
         }
+    }
+
+    if ($script:RenderJournal) {
+        $bk = Join-Path ([System.IO.Path]::GetTempPath()) 'pc-care-render-backup'
+        try { $null = New-Item -ItemType Directory -Path $bk -Force } catch { }
+        try { [System.IO.File]::WriteAllText((Join-Path $bk 'oem99.inf'), 'sample') } catch { }
+        Add-InstallJournal -Entries @(@{ time = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss'); device = (T 'sample.ok'); instance = 'SAMPLE-OK'; installed = '2.0.0.0'; was = '1.0.0.0'; inf = 'oem99.inf'; backup = $bk; title = 'render sample' })
+        Log-Line 'render: a made-up install record was written so the undo button can be photographed'
+        try { Update-UndoButton } catch { }
     }
 
     if ($script:RenderSwitchTo) {
