@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.13
+  PC Care 1.21.14
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -61,7 +61,12 @@ param(
     # pictures are taken. Some text is only ever rewritten by that path, so a
     # window built in a language can look right while a switched one does not.
     [ValidateSet('','en','ar')]
-    [string]$RenderSwitchTo = ''
+    [string]$RenderSwitchTo = '',
+
+    # Render mode only: draw the disk wear as this percentage instead of the
+    # real one. The runner's disk reports 0%, so the amber and red branches of
+    # the wear bar never run there and their colour cannot be photographed.
+    [int]$RenderWear = -1
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -83,6 +88,7 @@ if (-not $Lang -and $env:DRIVERTOOL_LANG) { $Lang = [string]$env:DRIVERTOOL_LANG
 # It never asks for rights, never opens a dialog and never sends anything.
 $script:RenderMode = ($Mode -eq 'Render')
 $script:RenderSwitchTo = [string]$RenderSwitchTo
+$script:RenderWear = [int]$RenderWear
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
@@ -92,7 +98,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.13'
+$ScriptVersion = '1.21.14'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -151,7 +157,7 @@ $script:Str = @{
     'filter.updates'          = @{ en = 'Only devices with an update'; ar = 'الأجهزة اللي ليها تحديث بس' }
     'filter.problems'         = @{ en = 'Only devices with a problem'; ar = 'الأجهزة اللي فيها مشكلة بس' }
 
-    'hint.rightClick'         = @{ en = 'Right-click a device: fix it, or open its driver page'; ar = 'بالزر الأيمن على أي جهاز: صلّحه، أو افتح صفحة الدرايفر بتاعه' }
+    'hint.rightClick'         = @{ en = 'Right-click a device for more'; ar = 'بالزر الأيمن على الجهاز لمزيد' }
     'hint.nothingInstalled'   = @{ en = 'Nothing is installed until you tick an update, press Install, and confirm.'; ar = 'مفيش أي حاجة بتتثبت غير لما تعلّم على تحديث وتدوس تثبيت وتوافق.' }
 
     'status.starting'         = @{ en = 'Starting...'; ar = 'بيبدأ...' }
@@ -6150,6 +6156,12 @@ function Get-HealthModel {
             try { $wearNum = [double](([string]$c['wear'].value) -replace '[^0-9\.]', '') } catch { $wearNum = 0 }
             # wear runs the other way from free space: a full bar is a worn-out
             # disk, so it has to be coloured by the number, not left looking good
+            if ($script:RenderMode -and [int]$script:RenderWear -ge 0) {
+                # a photograph of a number this machine does not have. It says so
+                # on the card and in the log, and it exists only in render mode.
+                $wearNum = [double]$script:RenderWear
+                Log-Line ('render: the disk wear was forced to ' + [string]$script:RenderWear + '% so the colour can be seen')
+            }
             $wearLvl = 'ok'
             if ($wearNum -ge 80) { $wearLvl = 'bad' } elseif ($wearNum -ge 50) { $wearLvl = 'warn' }
             $null = $diskMetrics.Add((New-Metric -Value (([string]$c['wear'].value) -replace '[^0-9\.]', '') -Unit (T 'cd.pct') -Label (T 'cd.wear') -Pct $wearNum -Level $wearLvl))
@@ -7983,12 +7995,15 @@ $mirrorHeader = {
     try {
         $w = [int]$header.ClientSize.Width
         if ($w -lt 200) { $w = 980 }
-        $logo.Left = (Get-HeaderX -HeaderWidth $w -Left 20 -PartWidth ([int]$logo.Width) -Mirror $arUi)
-        $lblTitle.Left = (Get-HeaderX -HeaderWidth $w -Left 64 -PartWidth ([int]$lblTitle.Width) -Mirror $arUi)
-        $lblSub.Left = (Get-HeaderX -HeaderWidth $w -Left 65 -PartWidth ([int]$lblSub.Width) -Mirror $arUi)
-        $lblMachine.Left = (Get-HeaderX -HeaderWidth $w -Left 700 -PartWidth ([int]$lblMachine.Width) -Mirror $arUi)
-        $lblUpdate.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$lblUpdate.Width) -Mirror $arUi)
-        $btnDownload.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$btnDownload.Width) -Mirror $arUi)
+        # the language at the moment of the call, not the one the window was
+        # built in: this runs again when the language changes
+        $mir = (Test-ArabicMode)
+        $logo.Left = (Get-HeaderX -HeaderWidth $w -Left 20 -PartWidth ([int]$logo.Width) -Mirror $mir)
+        $lblTitle.Left = (Get-HeaderX -HeaderWidth $w -Left 64 -PartWidth ([int]$lblTitle.Width) -Mirror $mir)
+        $lblSub.Left = (Get-HeaderX -HeaderWidth $w -Left 65 -PartWidth ([int]$lblSub.Width) -Mirror $mir)
+        $lblMachine.Left = (Get-HeaderX -HeaderWidth $w -Left 700 -PartWidth ([int]$lblMachine.Width) -Mirror $mir)
+        $lblUpdate.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$lblUpdate.Width) -Mirror $mir)
+        $btnDownload.Left = (Get-HeaderX -HeaderWidth $w -Left 360 -PartWidth ([int]$btnDownload.Width) -Mirror $mir)
         & $placeVersion
     } catch { }
 }
@@ -8139,7 +8154,7 @@ $lvUpdates.GridLines = $false
 $lvUpdates.HideSelection = $false
 $lvUpdates.HeaderStyle = 'Nonclickable'
 $lvUpdates.BorderStyle = 'FixedSingle'
-$null = $lvUpdates.Columns.Add((T 'col.tick'), 30)
+$null = $lvUpdates.Columns.Add((T 'col.tick'), 52)
 $null = $lvUpdates.Columns.Add((T 'col.update'), 470)
 $null = $lvUpdates.Columns.Add((T 'col.version'), 90)
 $null = $lvUpdates.Columns.Add((T 'col.size'), 70)
@@ -8507,12 +8522,44 @@ Set-MainTab -Key 'devices'
 
 # ------------------------------------------------------------------ ui helpers
 
+function Set-UiDirection {
+    # Which way the window reads. This has to run again every time the language
+    # changes, not only when the window is built: a window still mirrored while
+    # it holds English reverses every sentence at the segment level, so a count
+    # that should read "61 devices" is drawn at the end of the line, "Show:"
+    # becomes ":Show", and the tabs keep the order they were built in.
+    param([bool]$Mirror)
+    $dir = 'No'
+    if ($Mirror) { $dir = 'Yes' }
+    try { $form.RightToLeft = $dir } catch { }
+    try { $form.RightToLeftLayout = $Mirror } catch { }
+    try { $header.RightToLeft = $dir } catch { }
+    try { $lvDevices.RightToLeft = $dir } catch { }
+    try { $lvUpdates.RightToLeft = $dir } catch { }
+    # the tabs run the other way round in Arabic, and each underline sits under
+    # its own label, so both move together
+    try {
+        $order = @($script:UiTabKeys)
+        if ($Mirror) { [array]::Reverse($order) }
+        $x = 12
+        foreach ($tk in $order) {
+            try { $script:UiTabBtn[$tk].Left = $x } catch { }
+            try { $script:UiTabUnder[$tk].Left = $x } catch { }
+            $x = $x + 100
+        }
+    } catch { }
+    try {
+        if ($Mirror) { $btnDevAgain.Left = (916 - 16 - 150) } else { $btnDevAgain.Left = 16 }
+    } catch { }
+    try { & $mirrorHeader } catch { }
+}
+
 function Apply-Language {
     # Re-reads every visible label from the table. Called at startup and again
     # the moment the language is changed, so the two never mix.
     try { $lblSub.Text = (T 'app.subtitle') } catch { }
     try { $lblVersion.Text = (T-Fmt 'app.version' @($ScriptVersion)) } catch { }
-    try { & $mirrorHeader } catch { }
+    try { Set-UiDirection -Mirror (Test-ArabicMode) } catch { }
     try { $btnScan.Text = (T 'btn.scan') } catch { }
     try { $btnStop.Text = (T 'btn.stop') } catch { }
     try { $grpUpdates.Controls[0].Text = (T 'grp.updates').Trim() } catch { }
@@ -8523,6 +8570,7 @@ function Apply-Language {
     try {
         foreach ($k in $script:UiTabKeys) { $script:UiTabBtn[$k].Text = [string]$script:UiTabText[$k] }
     } catch { }
+    try { $lvUpdates.Columns[0].Text = (T 'col.tick') } catch { }
     try {
         $lvUpdates.Columns[1].Text = (T 'col.update')
         $lvUpdates.Columns[2].Text = (T 'col.version')

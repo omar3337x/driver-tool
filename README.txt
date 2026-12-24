@@ -1,4 +1,4 @@
-﻿PC Care 1.21.13
+﻿PC Care 1.21.14
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,21 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.14
+- Changing the language now turns the whole window round, not only its words.
+  Before, switching out of Arabic left English text in a right-to-left layout:
+  the tabs stayed reversed, "Show:" read ":Show", and a sentence whose count
+  belongs at the front showed the number at the end. The direction is now
+  re-applied every time the language changes, the same way it is applied when
+  the window opens.
+- The column of tick boxes in the update list has a header wide enough to read
+  it, and the header follows a language change.
+- The right-click hint is short enough to fit its line instead of being cut
+  off mid-sentence.
+- The disk wear bar is coloured by how worn the disk is, so a nearly worn-out
+  drive no longer draws as a healthy full bar. The build machine can force a
+  wear value so that colour can be photographed.
 
 What is new in 1.21.13
 - An empty device list is no longer treated as a success. Every Windows read
