@@ -1,4 +1,4 @@
-﻿PC Care 1.21.19
+﻿PC Care 1.21.20
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,13 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.20
+- Build machine only: the sample battery and the sample startup list now reach
+  the background process that builds the health screen, so they can actually be
+  photographed. Nothing changes for a normal run.
+- Build machine only: the health picture can be scrolled down by a set amount,
+  so a card below the fold is photographed instead of assumed.
 
 What is new in 1.21.19
 - The startup list is named: the first five programs that start with the PC,

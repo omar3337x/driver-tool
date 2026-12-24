@@ -101,7 +101,9 @@ jobs:
           if ($env:SHOT -eq 'journal') { $renderArgs['RenderJournal'] = $true }
           # a runner has no battery and no startup entries worth photographing, so the
           # sample battery and startup list are filled through the real drawing path
-          if ($env:SHOT -eq 'lists') { $renderArgs['RenderSampleLists'] = $true }
+          # the battery and the startup list live on cards below the first screen of the
+          # health tab, so this shot fills the samples and then scrolls the stack down
+          if ($env:SHOT -eq 'lists') { $renderArgs['RenderSampleLists'] = $true; $renderArgs['RenderScroll'] = 600 }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE

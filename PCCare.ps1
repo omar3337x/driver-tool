@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.19
+  PC Care 1.21.20
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -76,7 +76,12 @@ param(
     # Render mode only: fill the startup list and the battery estimate with
     # samples through the same drawing path, so their sentences can be
     # photographed on a machine that has neither. Logged as forced.
-    [switch]$RenderSampleLists
+    [switch]$RenderSampleLists,
+
+    # Render mode only: scroll the health stack by this many pixels before the
+    # health picture, so a card below the fold can be photographed instead of
+    # assumed. 0 leaves the top of the stack where it always was.
+    [int]$RenderScroll = 0
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -101,6 +106,7 @@ $script:RenderSwitchTo = [string]$RenderSwitchTo
 $script:RenderWear = [int]$RenderWear
 $script:RenderJournal = [bool]$RenderJournal
 $script:RenderSampleLists = [bool]$RenderSampleLists
+$script:RenderScroll = [int]$RenderScroll
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
@@ -110,7 +116,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.19'
+$ScriptVersion = '1.21.20'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -1661,6 +1667,10 @@ function Get-WorkerLaunch {
     if ($OutPath) { $tail = $tail + ' -OutFile "' + $OutPath + '"' }
     if ($PicksPath) { $tail = $tail + ' -PickFile "' + $PicksPath + '"' }
     if ($CheckOnly) { $tail = $tail + ' -CheckOnly' }
+    # The health model is built in a worker process, so a render flag that only
+    # lives in the window would never reach the code that draws the battery.
+    if ($script:RenderSampleLists) { $tail = $tail + ' -RenderSampleLists' }
+    if ([int]$script:RenderWear -ge 0) { $tail = $tail + ' -RenderWear ' + [string][int]$script:RenderWear }
 
     if ($self -and ($self -like '*.exe')) {
         return @{ FileName = $self; Arguments = $tail; Env = $envs; IsExe = $true }
@@ -5340,7 +5350,7 @@ function Get-PowerAtStop {
 function Get-HealthBattery {
     $rec = @{ present = $false; name = ''; design = 0; full = 0; healthPct = -1; cycles = ''; charge = ''; source = 'powercfg /batteryreport /XML'; status = 'unavailable'; values = @{}; usage = (New-Object System.Collections.ArrayList) }
 
-    if ($script:RenderMode -and $script:RenderSampleLists) {
+    if ($script:RenderSampleLists) {
         # a battery this machine does not have, drawn by the real code. The run
         # time is deliberately not a round number: a wrong format shows at once.
         $rec.present = $true
@@ -6455,7 +6465,7 @@ function Get-HealthModel {
             try { $wearNum = [double](([string]$c['wear'].value) -replace '[^0-9\.]', '') } catch { $wearNum = 0 }
             # wear runs the other way from free space: a full bar is a worn-out
             # disk, so it has to be coloured by the number, not left looking good
-            if ($script:RenderMode -and [int]$script:RenderWear -ge 0) {
+            if ([int]$script:RenderWear -ge 0) {
                 # a photograph of a number this machine does not have. It says so
                 # on the card and in the log, and it exists only in render mode.
                 $wearNum = [double]$script:RenderWear
@@ -9109,6 +9119,7 @@ $null = $hRoot.RowStyles.Add((New-Object System.Windows.Forms.RowStyle([System.W
     $hStack.Padding = New-Object System.Windows.Forms.Padding(0)
     $hRoot.Controls.Add($hStack, 0, 0)
     $hUi.stack = $hStack
+    $script:HealthStack = $hStack
 
     $hFooter = New-Object System.Windows.Forms.FlowLayoutPanel
     $hFooter.Dock = 'Fill'
@@ -13059,6 +13070,24 @@ function Invoke-RenderShots {
             } else {
                 # one more turn of the message loop so the cards are laid out
                 & $pump 1200
+                if ([int]$script:RenderScroll -gt 0) {
+                    # every card added from here on lands below the fold, so the
+                    # picture has to be able to go down the stack
+                    try {
+                        $st = $script:HealthStack
+                        if ($st) {
+                            $st.VerticalScroll.Value = [int]$script:RenderScroll
+                            $st.PerformLayout()
+                            $shot['scrolledTo'] = [int]$script:RenderScroll
+                            Log-Line ('render: the health stack was scrolled to ' + [string]$script:RenderScroll + ' pixels')
+                        } else {
+                            Log-Line 'render: there was no health stack to scroll'
+                        }
+                    } catch {
+                        Log-Line ('render: the health stack could not be scrolled: ' + [string]$_.Exception.Message)
+                    }
+                    & $pump 600
+                }
             }
         }
         try { $form.Refresh() } catch { }
