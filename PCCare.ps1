@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.20
+  PC Care 1.21.21
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -116,7 +116,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.20'
+$ScriptVersion = '1.21.21'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -698,7 +698,8 @@ $script:Str['cd.timeLeft'] = @{ en = 'Time left'; ar = 'الوقت الباقي'
 $script:Str['cd.min'] = @{ en = 'min'; ar = 'دقيقة' }
 $script:Str['cd.noTime'] = @{ en = 'Windows is not reporting a time left right now, so there is no number to show.'; ar = 'ويندوز مش بيقول الوقت الباقي دلوقتي، فمفيش رقم أوريه.' }
 $script:Str['start.count'] = @{ en = 'Startup apps'; ar = 'برامج بتقوم مع الجهاز' }
-$script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = '{0} برنامج بيقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
+$script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = '{0} برامج بتقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
+$script:Str['start.line1'] = @{ en = 'One program starts with this PC. This is a view, not a switch: Windows lists it in Task Manager, on the Startup tab, and that is where it is turned off.'; ar = 'برنامج واحد بيقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضه في Task Manager في تاب Startup، وهناك بيتقفل.' }
 $script:Str['start.none'] = @{ en = 'Nothing is set to start with this PC.'; ar = 'مفيش حاجة مضبوطة تقوم مع الجهاز.' }
 $script:Str['start.unknown'] = @{ en = 'The startup list could not be read on this PC, so the number is unknown, not zero.'; ar = 'قايمة اللي بيقوم مع الجهاز مقدرتش تتقري على الكمبيوتر ده، فالرقم مجهول مش صفر.' }
 $script:Str['act.taskmgr'] = @{ en = 'Open Task Manager'; ar = 'افتح Task Manager' }
@@ -812,8 +813,8 @@ $script:Str['cd.dataRead'] = @{ en = 'Data read'; ar = 'البيانات الم�
 $script:Str['cd.dataWritten'] = @{ en = 'Data written'; ar = 'البيانات المكتوبة' }
 $script:Str['cd.dataUnit'] = @{ en = 'from the drive counter itself, converted from 512-byte units'; ar = 'من عدّاد القرص نفسه، محوّلة من وحداته' }
 $script:Str['cd.noBattery'] = @{ en = 'No battery on this PC.'; ar = 'مفيش بطارية على الكمبيوتر ده.' }
-$script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'شايلة سعتها الأصلية.' }
-$script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'فقدت جزء من سعتها.' }
+$script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'بتحافظ على سعتها الأصلية.' }
+$script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'نقصت شوية من سعتها.' }
 $script:Str['cd.battBad'] = @{ en = 'Less than 60% of the original capacity.'; ar = 'أقل من 60% من السعة الأصلية.' }
 $script:Str['cd.memNote'] = @{ en = 'Reading the modules is not a memory test.'; ar = 'قراءة الشرائح مش اختبار للرام.' }
 $script:Str['cd.frzNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
@@ -6893,7 +6894,11 @@ function Get-HealthModel {
         if ($null -ne $startApps -and [bool]$startApps.ok) {
             $startCount = [int]$startApps.count
             $null = $pcMetrics.Add((New-Metric -Value ([string]$startCount) -Unit '' -Label (T 'start.count')))
-            if ($startCount -gt 0) { $null = $pcLines.Add((T-Fmt 'start.line' @([string]$startCount))) }
+            if ($startCount -gt 0) {
+                $lineKey = 'start.line'
+                if ($startCount -eq 1) { $lineKey = 'start.line1' }
+                $null = $pcLines.Add((T-Fmt $lineKey @([string]$startCount)))
+            } else { $null = $pcLines.Add((T 'start.none')) }
             # names, publisher and whether it starts with the PC. No opinion
             # about which ones are safe to turn off: that is his call, not ours.
             $shown = 0
@@ -6907,7 +6912,6 @@ function Get-HealthModel {
                 $null = $pcLines.Add((T-Fmt 'start.item' @([string]$sa.name, $pubText, $state)))
             }
             if ($startCount -gt $shown) { $null = $pcLines.Add((T-Fmt 'start.more' @([string]$startCount - $shown))) }
-            else { $null = $pcLines.Add((T 'start.none')) }
             $pcActions = @()
             $pcActions += @{ key = 'taskmgr'; label = (T 'act.taskmgr'); why = (T 'act.taskmgrWhy') }
         } else {
