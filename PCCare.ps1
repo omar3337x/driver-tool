@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.10
+  PC Care 1.21.12
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -46,7 +46,12 @@ param(
     # Render mode only: draw the screen the way it looks when Windows answers
     # the device query with nothing at all. The real query is skipped, so the
     # empty state can be photographed on a machine that has devices.
-    [switch]$RenderEmptyDevices
+    [switch]$RenderEmptyDevices,
+
+    # Render mode only: draw four labelled sample devices, one of each kind, so
+    # the headline can be photographed with every clause in it. Nothing here
+    # claims to be this machine.
+    [switch]$RenderSampleDevices
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -71,11 +76,12 @@ $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
 $script:RenderEmptyDevices = [bool]$RenderEmptyDevices
+$script:RenderSampleDevices = [bool]$RenderSampleDevices
 
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.10'
+$ScriptVersion = '1.21.12'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -604,7 +610,15 @@ $script:Str['fix.errStart'] = @{ en = 'The step could not start: {0}'; ar = 'ا�
 $script:Str['fix.errNoResult'] = @{ en = 'The step finished but wrote no result. Open the log for the detail.'; ar = 'الخطوة خلصت بس مكتبتش نتيجة. افتح اللوج للتفاصيل.' }
 $script:Str['ui.noTech'] = @{ en = 'No technical details were recorded for this check.'; ar = 'مفيش تفاصيل تقنية اتسجلت في الفحص ده.' }
 $script:Str['dev.codeSuffix'] = @{ en = ' (code {0})'; ar = ' (كود {0})' }
-$script:Str['dev.summary'] = @{ en = '{0} devices  ·  {1} need attention  ·  {2} updates waiting'; ar = '{0} جهاز  ·  {1} محتاج تدخل  ·  {2} تحديث مستني' }
+$script:Str['dev.sumDevices'] = @{ en = '{0} devices'; ar = '{0} جهاز' }
+$script:Str['dev.sumProblem'] = @{ en = '{0} with a problem'; ar = '{0} منها فيها مشكلة' }
+$script:Str['dev.sumOff'] = @{ en = '{0} turned off'; ar = '{0} متوقفة' }
+$script:Str['dev.sumUnknown'] = @{ en = '{0} not reporting a status'; ar = '{0} مش مبلّغة عن حالتها' }
+$script:Str['dev.sumUpdates'] = @{ en = '{0} updates waiting'; ar = '{0} تحديث مستني' }
+$script:Str['sample.ok'] = @{ en = 'Sample device (working)'; ar = 'جهاز عيّنة (شغال)' }
+$script:Str['sample.problem'] = @{ en = 'Sample device (faulty)'; ar = 'جهاز عيّنة (فيه مشكلة)' }
+$script:Str['sample.off'] = @{ en = 'Sample device (turned off)'; ar = 'جهاز عيّنة (متوقف)' }
+$script:Str['sample.unknown'] = @{ en = 'Sample device (not reporting)'; ar = 'جهاز عيّنة (مش مبلّغة)' }
 $script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
 $script:Str['dev.sumEmpty'] = @{ en = 'The device list came back empty. The line at the bottom says why.'; ar = 'قايمة الأجهزة رجعت فاضية. السطر اللي تحت بيقول ليه.' }
 $script:Str['status.noDevices'] = @{ en = 'No devices were read. {0}'; ar = 'مفيش أجهزة اتقريت. {0}' }
@@ -674,7 +688,7 @@ $script:Str['stv.ok'] = @{ en = 'OK'; ar = 'سليم' }
 $script:Str['stv.error'] = @{ en = 'Needs attention'; ar = 'محتاج تدخل' }
 $script:Str['stv.degraded'] = @{ en = 'Working, but not fully'; ar = 'شغال بس مش كامل' }
 $script:Str['stv.disabled'] = @{ en = 'Turned off'; ar = 'متوقف' }
-$script:Str['stv.unknown'] = @{ en = 'Windows did not say'; ar = 'ويندوز ماقالش' }
+$script:Str['stv.unknown'] = @{ en = 'Not reporting'; ar = 'مش مبلّغة' }
 $script:Str['pb.1'] = @{ en = 'This device is not set up yet'; ar = 'الجهاز ده لسه مظبوطش' }
 $script:Str['pb.10'] = @{ en = 'Windows could not start this device'; ar = 'ويندوز مقدرش يشغّل الجهاز ده' }
 $script:Str['pb.12'] = @{ en = 'Two devices are asking for the same resource'; ar = 'جهازين بيطلبوا نفس المورد' }
@@ -1762,6 +1776,26 @@ function Get-SystemFacts {
 }
 
 function Get-Inventory {
+    if ($script:RenderMode -and $script:RenderSampleDevices) {
+        # four devices, one of each kind, named as samples. The drawing code is
+        # the real one; only the answer is made up, and it says so everywhere.
+        Log-Line 'render: the device list is four labelled samples (-RenderSampleDevices), not this machine'
+        Set-ReadState 'present' 'ok 4 (samples)'
+        $samples = @()
+        foreach ($spec in @(@('sample.ok', 'OK', 0, '10.0.1.1', 'SAMPLE-OK'),
+                            @('sample.problem', 'Error', 10, '10.0.1.2', 'SAMPLE-PROBLEM'),
+                            @('sample.off', 'Disabled', 22, '10.0.1.3', 'SAMPLE-OFF'),
+                            @('sample.unknown', 'Unknown', 0, '10.0.1.4', 'SAMPLE-UNKNOWN'))) {
+            $samples = $samples + [pscustomobject]@{
+                Name = (T ([string]$spec[0])); Class = 'Sample'; Status = [string]$spec[1]
+                Problem = [int]$spec[2]; Version = [string]$spec[3]; Date = '2026-01-01'
+                Provider = 'Sample'; Maker = ''; Inf = ''; InstanceId = [string]$spec[4]
+                HardwareId = ''; Vendor = ''; VendorUrl = ''; VendorDirect = $false
+            }
+        }
+        return ,@($samples)
+    }
+
     if ($script:RenderMode -and $script:RenderEmptyDevices) {
         # the empty state is drawn by the same code as always; only the answer
         # is different, so what gets photographed is the real screen
@@ -2822,6 +2856,51 @@ function Get-StatusText {
     if ($v -eq 'Disabled') { return (T 'stv.disabled') }
     if ($v -eq 'Unknown') { return (T 'stv.unknown') }
     return $v
+}
+
+function Get-DeviceAttention {
+    # What kind of state a device is in, in one word, so the headline and the
+    # row can never disagree. Only a fault is called a fault: a device that is
+    # turned off is a choice, and a device Windows will not report on is an
+    # unknown, not a problem.
+    param([string]$Status = '', [object]$Problem = 0)
+    $code = 0
+    try { $code = [int]$Problem } catch { $code = 0 }
+    if ($code -eq 22) { return 'off' }
+    if ($code -gt 0) { return 'problem' }
+    $st = ([string]$Status).Trim()
+    if ($st -eq 'Disabled') { return 'off' }
+    if ($st -eq 'Error') { return 'problem' }
+    if ($st -eq 'Degraded') { return 'problem' }
+    if ($st -eq 'OK') { return 'ok' }
+    return 'unknown'
+}
+
+function Get-DeviceSummaryText {
+    # The line under the tabs. Each kind is shown only when it is not zero, so a
+    # machine with nothing wrong reads as a count and nothing else, and a
+    # device that is not reporting is still a number he can see.
+    param($Devices, [int]$Updates = 0)
+    $n = 0
+    $prob = 0
+    $off = 0
+    $unk = 0
+    try { $n = @($Devices).Count } catch { $n = 0 }
+    foreach ($d in @($Devices)) {
+        if ($null -eq $d) { continue }
+        $kind = 'unknown'
+        try { $kind = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $kind = 'unknown' }
+        if ($kind -eq 'problem') { $prob = $prob + 1 }
+        elseif ($kind -eq 'off') { $off = $off + 1 }
+        elseif ($kind -eq 'unknown') { $unk = $unk + 1 }
+    }
+    $parts = @()
+    $parts = $parts + (T-Fmt 'dev.sumDevices' @([string]$n))
+    if ($prob -gt 0) { $parts = $parts + (T-Fmt 'dev.sumProblem' @([string]$prob)) }
+    if ($off -gt 0) { $parts = $parts + (T-Fmt 'dev.sumOff' @([string]$off)) }
+    if ($unk -gt 0) { $parts = $parts + (T-Fmt 'dev.sumUnknown' @([string]$unk)) }
+    $parts = $parts + (T-Fmt 'dev.sumUpdates' @([string]$Updates))
+    return ($parts -join '  ·  ')
 }
 
 function Get-ProblemPlain {
@@ -9747,15 +9826,11 @@ function Set-Ready {
 function Update-DevicesSummary {
     try {
         $n = 0
-        $bad = 0
         $up = 0
         try { $n = @($S['Devices']).Count } catch { $n = 0 }
-        foreach ($d in @($S['Devices'])) {
-            if ($d.Status -and [string]$d.Status -ne 'OK') { $bad = $bad + 1 }
-        }
         try { $up = @($S['Updates']).Count } catch { $up = 0 }
         if ($n -le 0) { $lblDevSummary.Text = (T 'dev.sumNone'); return }
-        $lblDevSummary.Text = (T-Fmt 'dev.summary' @([string]$n, [string]$bad, [string]$up))
+        $lblDevSummary.Text = (Get-DeviceSummaryText -Devices $S['Devices'] -Updates $up)
     } catch { }
 }
 
@@ -10432,9 +10507,17 @@ function On-Shown {
 
         $S['Devices'] = Get-Inventory
         Fill-DeviceList
-        $bad = 0
-        foreach ($d in $S['Devices']) { if ($d.Status -and $d.Status -ne 'OK') { $bad = $bad + 1 } }
-        Log-Line ('devices: ' + [string]$S['Devices'].Count + ' listed, ' + [string]$bad + ' with a problem')
+        $prob = 0
+        $off = 0
+        $unk = 0
+        foreach ($d in $S['Devices']) {
+            $kind = 'unknown'
+            try { $kind = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $kind = 'unknown' }
+            if ($kind -eq 'problem') { $prob = $prob + 1 }
+            elseif ($kind -eq 'off') { $off = $off + 1 }
+            elseif ($kind -eq 'unknown') { $unk = $unk + 1 }
+        }
+        Log-Line ('devices: ' + [string]$S['Devices'].Count + ' listed, ' + [string]$prob + ' with a problem, ' + [string]$off + ' turned off, ' + [string]$unk + ' not reporting')
         foreach ($d in $S['Devices']) {
             if ($d.Status -and $d.Status -ne 'OK') {
                 Log-Line ('device problem: ' + [string]$d.Class + ' | ' + [string]$d.Name + ' | status ' + [string]$d.Status + ' | problem ' + [string]$d.Problem + ' | driver ' + [string]$d.Version)
@@ -10466,7 +10549,9 @@ function On-Shown {
             Log-Line ('devices: the list is empty. ' + (Get-ReadStateText))
         } else {
             try { $lblDevEmpty.Visible = $false; $lvDevices.Visible = $true } catch { }
-            $lblSummary.Text = (T 'status.notScanned')
+            # the line above already says to press Start scan. The second line
+            # stays empty until a scan runs, and then carries the update count.
+            $lblSummary.Text = ''
             Set-Ready (T-Fmt 'status.devicesFound' @([string]$devCount))
         }
     } catch {

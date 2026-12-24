@@ -5,9 +5,12 @@ name: render-window
 # different program. This one asks the form itself to draw, on a machine with
 # nobody sitting in front of it.
 #
-# Each language is drawn twice: once from what the machine really reports, and
-# once with -RenderEmptyDevices, which makes the device read return nothing so
-# the empty branch draws its explanation. The two sets go to separate folders.
+# Each language is drawn three times: once from what the machine really
+# reports, once with -RenderEmptyDevices, which makes the device read return
+# nothing so the empty branch draws its explanation, and once with
+# -RenderSampleDevices, which draws four labelled samples, one of each kind, so
+# the headline can be photographed with every clause in it. The three sets go
+# to separate folders.
 #
 # Exit codes from the render, so a failure says which failure it was:
 #   0  four pictures, all drawn
@@ -40,7 +43,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty]
+        shot: [real, empty, sample]
     steps:
       - uses: actions/checkout@v4
 
@@ -81,6 +84,7 @@ jobs:
           # '-Mode','Render' was bound positionally and failed ValidateSet.
           $renderArgs = @{ Mode = 'Render'; Lang = $env:LANG_CODE; RenderOut = $out }
           if ($env:SHOT -eq 'empty') { $renderArgs['RenderEmptyDevices'] = $true }
+          if ($env:SHOT -eq 'sample') { $renderArgs['RenderSampleDevices'] = $true }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE

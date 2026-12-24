@@ -1,4 +1,4 @@
-﻿PC Care 1.21.10
+﻿PC Care 1.21.12
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,25 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.12
+- The line under the tabs stops calling every unusual device a fault. It now
+  gives three counts, each shown only when it is not zero: devices Windows
+  reports as faulty, devices that are turned off, and devices that are not
+  reporting a status. A device that is switched off on purpose, or one Windows
+  will not report on, is no longer counted as "needs attention" - but it is
+  still a number he can see, so nothing disappears from the headline.
+- The row words match: a turned-off device says "Turned off", a device Windows
+  will not report on says "Not reporting". A real fault still says "Needs
+  attention".
+- The line under the status strip no longer repeats the one above it: before a
+  scan it stays empty, and it fills with the update count when a scan finishes.
+- The build machine can photograph the headline with all three counts in it
+  ("-RenderSampleDevices"), using four clearly labelled sample devices.
+
+What is new in 1.21.11
+- The line under the status strip no longer repeats the one above it: before a
+  scan it stays empty, and it fills with the update count when a scan finishes.
 
 What is new in 1.21.10
 - When no devices can be read, the list is replaced by a sentence in the card
