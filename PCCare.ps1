@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.12
+  PC Care 1.21.13
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -27,6 +27,10 @@ param(
     [string]$OutFile = '',
     [string]$PickFile = '',
 
+    # UpdateCheck worker only: ask GitHub what the newest version is and stop.
+    # A check that runs by itself never downloads the release.
+    [switch]$CheckOnly,
+
     # Set only on the copy this program starts when it asks Windows for
     # administrator rights. A copy carrying it never asks again, so a wrong
     # elevation test on a machine can never turn into a loop of windows.
@@ -51,7 +55,13 @@ param(
     # Render mode only: draw four labelled sample devices, one of each kind, so
     # the headline can be photographed with every clause in it. Nothing here
     # claims to be this machine.
-    [switch]$RenderSampleDevices
+    [switch]$RenderSampleDevices,
+
+    # Render mode only: change the language from the running window before the
+    # pictures are taken. Some text is only ever rewritten by that path, so a
+    # window built in a language can look right while a switched one does not.
+    [ValidateSet('','en','ar')]
+    [string]$RenderSwitchTo = ''
 )
 
 # The window, the watchdog and the background workers are all this one program.
@@ -72,6 +82,7 @@ if (-not $Lang -and $env:DRIVERTOOL_LANG) { $Lang = [string]$env:DRIVERTOOL_LANG
 # Render mode draws the real window on a machine with nobody in front of it.
 # It never asks for rights, never opens a dialog and never sends anything.
 $script:RenderMode = ($Mode -eq 'Render')
+$script:RenderSwitchTo = [string]$RenderSwitchTo
 $script:RenderOut = [string]$RenderOut
 $script:ForceLang = [string]$Lang
 $script:RenderScan = [bool]$RenderScan
@@ -81,7 +92,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.12'
+$ScriptVersion = '1.21.13'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -130,6 +141,7 @@ $script:Str = @{
     'col.deviceOnPc'          = @{ en = 'Device on this PC'; ar = 'الجهاز على الكمبيوتر' }
     'col.device'              = @{ en = 'Device'; ar = 'الجهاز' }
     'col.class'               = @{ en = 'Class'; ar = 'النوع' }
+    'col.tick'                = @{ en = 'Tick'; ar = 'علّم' }
     'col.status'              = @{ en = 'Status'; ar = 'الحالة' }
     'col.drvVersion'          = @{ en = 'Driver version'; ar = 'إصدار الدرايفر' }
     'col.date'                = @{ en = 'Date'; ar = 'التاريخ' }
@@ -622,9 +634,18 @@ $script:Str['sample.unknown'] = @{ en = 'Sample device (not reporting)'; ar = '�
 $script:Str['dev.sumNone'] = @{ en = 'No devices read yet.'; ar = 'لسه مفيش أجهزة اتقريت.' }
 $script:Str['dev.sumEmpty'] = @{ en = 'The device list came back empty. The line at the bottom says why.'; ar = 'قايمة الأجهزة رجعت فاضية. السطر اللي تحت بيقول ليه.' }
 $script:Str['status.noDevices'] = @{ en = 'No devices were read. {0}'; ar = 'مفيش أجهزة اتقريت. {0}' }
-$script:Str['dev.emptyBody'] = @{ en = '{0} Press Start scan to try again; the log has the full reason.'; ar = '{0} دوس ابدأ الفحص تحاول تاني؛ السبب الكامل في اللوج.' }
-$script:Str['status.whyPnp'] = @{ en = 'Windows would not list the devices: {0}'; ar = 'ويندوز ماردّش بقايمة الأجهزة: {0}' }
-$script:Str['status.whyCim'] = @{ en = 'Windows would not give the device records: {0}'; ar = 'ويندوز مادّاش سجلات الأجهزة: {0}' }
+$script:Str['dev.notYet'] = @{ en = 'Not read yet. '; ar = 'لسه ما اتقرتش. ' }
+$script:Str['dev.emptyBody'] = @{ en = '{0} Asking again by itself; the button below asks now. The log has the full reason.'; ar = '{0} بسأل تاني كل شوية؛ والزرار اللي تحت بيسأل حالاً. السبب الكامل في اللوج.' }
+$script:Str['dev.asking'] = @{ en = 'Asking Windows again...'; ar = 'بسأل ويندوز تاني...' }
+$script:Str['btn.devAgain'] = @{ en = 'Ask again'; ar = 'اسأل تاني' }
+$script:Str['read.present'] = @{ en = 'device list'; ar = 'قايمة الأجهزة' }
+$script:Str['read.signed'] = @{ en = 'driver list'; ar = 'قايمة التعريفات' }
+$script:Str['read.entities'] = @{ en = 'device record list'; ar = 'سجلات الأجهزة' }
+$script:Str['read.cim'] = @{ en = 'machine details'; ar = 'بيانات الجهاز' }
+$script:Str['status.whyFailed'] = @{ en = 'Windows would not answer the {0} query: {1}.'; ar = 'ويندوز ماردّش على {0}: {1}.' }
+$script:Str['status.whyFailedShort'] = @{ en = 'Windows would not answer the {0} query.'; ar = 'ويندوز ماردّش على {0}.' }
+$script:Str['status.whyNever'] = @{ en = 'The {0} query was never asked, so this is not an answer from Windows. The log has the detail.'; ar = 'ما سألتش ويندوز عن {0} خالص، فده مش جواب منه. التفاصيل في اللوج.' }
+$script:Str['status.whyNeverShort'] = @{ en = 'The {0} query was never asked.'; ar = 'ما سألتش ويندوز عن {0} خالص.' }
 $script:Str['status.whyEmpty'] = @{ en = 'Windows answered, but with no devices at all.'; ar = 'ويندوز ردّ، بس من غير أي أجهزة.' }
 $script:Str['rep.lastOne'] = @{ en = 'The last report was made {0}.'; ar = 'آخر تقرير اتعمل {0}.' }
 $script:Str['rep.noneYet'] = @{ en = 'No report has been made yet.'; ar = 'لسه مفيش تقرير اتعمل.' }
@@ -744,6 +765,9 @@ $script:Str['cd.techCopied'] = @{ en = 'The technical details are on the clipboa
 $script:Str['status.updateApplying'] = @{ en = 'Version {0} is downloaded and matches its checksum. Updating now; the window opens again in a moment.'; ar = 'نسخة {0} اتنزّلت وطبقت الـchecksum بتاعها. بيحدّث نفسه دلوقتي، والنافذة هتفتح تاني بعد لحظة.' }
 $script:Str['status.updateNoWrite'] = @{ en = 'The folder the tool runs from cannot be written to, so the update was not applied. Nothing was changed.'; ar = 'الفولدر اللي الأداة شغالة منه مش قابل للكتابة، فالتحديث ماتطبقش. مفيش أي حاجة اتغيرت.' }
 $script:Str['status.updateFailed'] = @{ en = 'The update could not be applied. Nothing was changed.'; ar = 'التحديث ماتطبقش. مفيش أي حاجة اتغيرت.' }
+$script:Str['dlg.update.apply.title'] = @{ en = 'Install the new version?'; ar = 'تثبّت النسخة الجديدة؟' }
+$script:Str['dlg.update.apply.body'] = @{ en = 'Version {0} has been downloaded and its checksum matches. Install it now? PC Care will close and open again.'; ar = 'نسخة {0} اتنزّلت والـchecksum بتاعها مطابق. تثبّتها دلوقتي؟ PC Care هيقفل ويفتح تاني.' }
+$script:Str['status.updateReady'] = @{ en = 'Version {0} is downloaded and checked. Nothing was changed. Press Download update again when you want it installed.'; ar = 'نسخة {0} اتنزّلت واتأكدنا منها. مفيش أي حاجة اتغيرت. دوس «نزّل التحديث» تاني لما تحب تثبّتها.' }
 $script:Str['status.updateStaged'] = @{ en = 'Version {0} is ready. It is applied the next time the tool starts.'; ar = 'نسخة {0} جاهزة، وهتتطبق أول ما الأداة تفتح تاني.' }
 
 $script:Str['cd.unknownValue'] = @{ en = 'the drive did not report this one'; ar = 'القرص مابلّغش عن دي' }
@@ -1026,6 +1050,10 @@ $script:Str['act.hardware'] = @{ en = 'look for the hardware again'; ar = 'ند�
 $script:Str['act.resource'] = @{ en = 'explain it: BIOS, firmware or a conflict, not a driver install'; ar = 'شرح بس: BIOS أو firmware أو تعارض، مش تثبيت درايفر' }
 $script:Str['act.blocked'] = @{ en = 'explain it: signature or block list, not a missing file'; ar = 'شرح بس: توقيع أو block list، مش ملف ناقص' }
 $script:Str['act.other'] = @{ en = 'restart the device once, then the official page'; ar = 'ريستارت للجهاز مرة، وبعدها الصفحة الرسمية' }
+$script:Str['plan.offPurpose.label'] = @{ en = 'This device is off on purpose'; ar = 'الجهاز ده متوقف عن قصد' }
+$script:Str['plan.offPurpose.why'] = @{ en = 'Windows says it is disabled. That is a choice, not a fault, so nothing here turns it back on. Use Device Manager if you want it enabled.'; ar = 'ويندوز بيقول إنه متوقف. ده اختيار مش عطل، فمفيش حاجة هنا بترجّعه شغّال. لو عايزه يشتغل استخدم Device Manager.' }
+$script:Str['plan.notThere.label'] = @{ en = 'This device is not connected'; ar = 'الجهاز ده مش موصول' }
+$script:Str['plan.notThere.why'] = @{ en = 'Windows cannot see it, so there is nothing on this PC to repair. Plug it in and press Scan for new devices.'; ar = 'ويندوز مش شايفه، فمفيش حاجة على الجهاز تتصلح. وصّله ودوس «افحص أجهزة جديدة».' }
 $script:Str['plan.enable.label'] = @{ en = 'Turn this device back on'; ar = 'شغّل الجهاز ده تاني' }
 $script:Str['plan.enable.why'] = @{ en = 'It is switched off in Windows, so turning it on is the whole fix.'; ar = 'متقفل في ويندوز، فتشتغيله هو الحل كله.' }
 $script:Str['plan.restart.label'] = @{ en = 'Restart the device'; ar = 'ريستارت للجهاز' }
@@ -1183,6 +1211,8 @@ $script:Str['bulk.noneSkipped']= @{ en = '{0} problem device(s) are display, net
 $script:Str['bulk.ask']        = @{ en = 'One safe step for each of these {0} devices:'; ar = 'خطوة آمنة واحدة لكل واحد من {0} جهاز:' }
 $script:Str['bulk.skipped']    = @{ en = '{0} problem device(s) skipped: display, network, storage and input devices are never touched in bulk.'; ar = '{0} جهاز فيهم مشكلة اتخطى: أجهزة الشاشة والشبكة والتخزين والإدخال مابنلمسهاش في الإصلاح الجماعي.' }
 $script:Str['bulk.safety']     = @{ en = 'No driver is deleted, no registry is changed, and the PC is not restarted.'; ar = 'مفيش درايفر بيتمسح، ومفيش ريجستري بيتعدل، والكمبيوتر مابيعملش ريستارت.' }
+$script:Str['bulk.offPurpose']  = @{ en = '{0} device(s) are turned off on purpose, so they were left alone.'; ar = '{0} جهاز متوقفين عن قصد، فمحدش لمسهم.' }
+$script:Str['bulk.notThere']    = @{ en = '{0} device(s) are not connected, so there was nothing to fix.'; ar = '{0} جهاز مش موصولين، فمفيش حاجة تتصلح.' }
 $script:Str['bulk.summary']    = @{ en = 'Ran {0} step(s).'; ar = 'اتشغلت {0} خطوة.' }
 $script:Str['bulk.allOk']      = @{ en = ' All reported success.'; ar = ' كلهم قالوا نجحوا.' }
 $script:Str['bulk.someBad']    = @{ en = ' Some reported a problem: {0}'; ar = ' فيهم اللي قال فيه مشكلة: {0}' }
@@ -1572,7 +1602,7 @@ function Get-WorkerScript {
 }
 
 function Get-WorkerLaunch {
-    param([string]$Task, [string]$OutPath, [string]$PicksPath)
+    param([string]$Task, [string]$OutPath, [string]$PicksPath, [switch]$CheckOnly)
 
     $self = Get-SelfPath
     $envs = @{}
@@ -1584,6 +1614,7 @@ function Get-WorkerLaunch {
     $tail = '-Mode Worker -WorkerTask ' + $Task
     if ($OutPath) { $tail = $tail + ' -OutFile "' + $OutPath + '"' }
     if ($PicksPath) { $tail = $tail + ' -PickFile "' + $PicksPath + '"' }
+    if ($CheckOnly) { $tail = $tail + ' -CheckOnly' }
 
     if ($self -and ($self -like '*.exe')) {
         return @{ FileName = $self; Arguments = $tail; Env = $envs; IsExe = $true }
@@ -1644,27 +1675,190 @@ function Get-HResultText {
     return '0x' + $h.ToString('X8')
 }
 
-$script:ReadState = @{ signed = ''; present = ''; entities = ''; cim = ''; error = '' }
+# Every Windows read is described by one of these records, so the screen and the
+# log can say what happened instead of showing an empty list with no reason. An
+# empty answer is its own kind: it is not a zero, and it is not a success.
+$script:ReadState = @{
+    signed   = $null
+    entities = $null
+    present  = $null
+    cim      = $null
+}
+
+# the background ask that follows an empty device read
+$script:DevRetryTimer = $null
+$script:DevRetryLeft = 0
+$script:DevAsking = $false
+
+function New-ReadState {
+    return @{ reached = $false; failed = $false; count = 0; ms = 0; tries = 0; error = ''; code = ''; id = '' }
+}
 
 function Set-ReadState {
-    # One place that remembers what each Windows query answered, so the screen
-    # and the log can say why a list is empty instead of showing it empty.
-    param([string]$Key, [string]$Value, [string]$Error = '')
+    # One place that remembers what each Windows query answered.
+    param([string]$Key, [hashtable]$State)
+    try { $script:ReadState[$Key] = $State } catch { }
+}
+
+function Get-ErrorCode {
+    # The hex code of a failure. A CIM error usually arrives wrapped, with the
+    # CLR's generic 0x80131500 on the outside and the code that means something
+    # inside, so both are written down rather than only the outer one.
+    param($Err)
+    $codes = @()
     try {
-        $script:ReadState[$Key] = $Value
-        if ($Error -and -not $script:ReadState['error']) { $script:ReadState['error'] = $Error }
+        $e = $Err.Exception
+        if ($e -and $e.HResult) {
+            $h = [int64]$e.HResult
+            if ($h -lt 0) { $h = $h + 4294967296 }
+            if ($h -ne 0) { $codes = $codes + ('0x' + $h.ToString('X8')) }
+        }
+        $inner = $null
+        if ($e) { $inner = $e.InnerException }
+        if ($inner -and $inner.HResult) {
+            $h2 = [int64]$inner.HResult
+            if ($h2 -lt 0) { $h2 = $h2 + 4294967296 }
+            if ($h2 -ne 0) {
+                $text = 'inner 0x' + $h2.ToString('X8')
+                $codes = $codes + $text
+            }
+        }
     } catch { }
+    return ($codes -join ' / ')
+}
+
+function Get-ErrorId {
+    # What kind of failure it was, in the words PowerShell already uses for it.
+    param($Err)
+    $bits = @()
+    try { if ($Err.FullyQualifiedErrorId) { $bits = $bits + [string]$Err.FullyQualifiedErrorId } } catch { }
+    # the type name always goes in: a thrown exception often has nothing but its
+    # own message as an id, and the type is what says it was a wrapper
+    try { if ($Err.Exception) { $bits = $bits + [string]$Err.Exception.GetType().Name } } catch { }
+    try { if ($Err.CategoryInfo -and $Err.CategoryInfo.Activity) { $bits = $bits + [string]$Err.CategoryInfo.Activity } } catch { }
+    return (Get-OneLine ($bits -join ' / '))
+}
+
+function Invoke-TimedRead {
+    # One shape for every Windows read: it is timed, it is asked again while it
+    # comes back empty, and a failure keeps its code and its id. A running
+    # machine always has devices, so an empty answer is never a real answer and
+    # is retried exactly like a throw. The milliseconds are the point: empty in
+    # 12 ms and empty after six seconds are different faults.
+    param([scriptblock]$Read, [int]$Attempts = 2, [int[]]$Waits = @(250))
+    $st = New-ReadState
+    $st['reached'] = $true
+    $items = @()
+    $n = $Attempts
+    if ($n -lt 1) { $n = 1 }
+    for ($i = 1; $i -le $n; $i++) {
+        $st['tries'] = $i
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        $got = $null
+        $err = $null
+        try { $got = @(& $Read) } catch { $err = $_ }
+        $sw.Stop()
+        $st['ms'] = [int]$sw.ElapsedMilliseconds
+        if ($err) {
+            $st['failed'] = $true
+            $st['count'] = 0
+            $st['error'] = (Get-OneLine ([string]$err.Exception.Message))
+            $st['code'] = (Get-ErrorCode $err)
+            $st['id'] = (Get-ErrorId $err)
+        } else {
+            # @($null) is one element, so the empties are dropped by hand
+            $real = New-Object System.Collections.ArrayList
+            foreach ($g in $got) { if ($null -ne $g) { $null = $real.Add($g) } }
+            $items = @($real.ToArray())
+            $st['failed'] = $false
+            $st['count'] = $items.Count
+            $st['error'] = ''
+            $st['code'] = ''
+            $st['id'] = ''
+            if ($items.Count -gt 0) { break }
+        }
+        if ($i -lt $n) {
+            $w = 250
+            if ($Waits.Count -ge $i) { $w = [int]$Waits[$i - 1] }
+            if ($w -gt 0) { Start-Sleep -Milliseconds $w }
+        }
+    }
+    return @{ state = $st; items = $items }
+}
+
+function Format-ReadState {
+    # How one read is written in the log: what it answered, how long it took,
+    # and how many times it had to be asked.
+    param($State)
+    if (-not $State) { return 'never reached' }
+    if (-not $State['reached']) { return 'never reached' }
+    $tries = ''
+    if ([int]$State['tries'] -gt 1) { $tries = ' in ' + [string]$State['tries'] + ' tries' }
+    if ($State['failed']) {
+        $extra = @()
+        if ($State['code']) { $extra = $extra + [string]$State['code'] }
+        if ($State['id']) { $extra = $extra + [string]$State['id'] }
+        $tail = ''
+        if ($extra.Count -gt 0) { $tail = ' [' + ($extra -join ', ') + ']' }
+        return ('failed after ' + [string]$State['ms'] + ' ms' + $tries + ': ' + [string]$State['error'] + $tail)
+    }
+    if ([int]$State['count'] -eq 0) { return ('empty after ' + [string]$State['ms'] + ' ms' + $tries) }
+    return ('ok ' + [string]$State['count'] + ' in ' + [string]$State['ms'] + ' ms' + $tries)
 }
 
 function Get-ReadStateText {
     $parts = @()
     foreach ($k in @('signed', 'entities', 'present', 'cim')) {
-        $v = ''
-        try { $v = [string]$script:ReadState[$k] } catch { $v = '' }
-        if ($v) { $parts = $parts + ($k + '=' + $v) }
+        $st = $null
+        try { $st = $script:ReadState[$k] } catch { $st = $null }
+        $parts = $parts + ($k + '=' + (Format-ReadState $st))
     }
-    if ($parts.Count -eq 0) { return 'nothing was read' }
     return ($parts -join '; ')
+}
+
+function Get-DeviceVerdict {
+    # Which of the four Windows reads explains an empty device list. A read that
+    # was never reached comes first, because that is the program stopping early
+    # and not Windows refusing; then a read that failed; and only when all four
+    # answered is "Windows answered with none" a true sentence.
+    foreach ($k in @('present', 'signed', 'entities', 'cim')) {
+        $st = $null
+        try { $st = $script:ReadState[$k] } catch { $st = $null }
+        if (-not $st -or -not $st['reached']) { return @{ kind = 'never'; key = $k; error = ''; code = '' } }
+    }
+    foreach ($k in @('present', 'signed', 'entities', 'cim')) {
+        $st = $script:ReadState[$k]
+        if ($st['failed']) { return @{ kind = 'failed'; key = $k; error = [string]$st['error']; code = [string]$st['code'] } }
+    }
+    return @{ kind = 'empty'; key = ''; error = ''; code = '' }
+}
+
+function Get-WmiFailureEvents {
+    # Windows writes its own record of a failed WMI operation as event 5858, and
+    # that channel is on by default, so a bad run leaves something behind that
+    # can be read afterwards. Only read when a device read came back empty or
+    # failed: on a healthy run there is nothing to look for. The log is
+    # system-wide, so an event in the window may belong to another program; the
+    # operation, the query and the time are written down and nothing more.
+    param([int]$Minutes = 5)
+    $lines = @()
+    try {
+        $start = (Get-Date).AddMinutes(-$Minutes)
+        $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WMI-Activity/Operational'; Id = 5858; StartTime = $start } -ErrorAction Stop)
+        foreach ($e in $ev) {
+            if ($lines.Count -ge 5) { break }
+            $msg = ''
+            try { $msg = (Get-OneLine ([string]$e.Message)) } catch { }
+            if ($msg.Length -gt 300) { $msg = $msg.Substring(0, 300) + '...' }
+            $when = ''
+            try { $when = $e.TimeCreated.ToString('HH:mm:ss') } catch { }
+            $lines = $lines + ('wmi activity 5858 at ' + $when + ': ' + $msg)
+        }
+        if ($lines.Count -eq 0) { $lines = @('wmi activity: no failed operation (5858) in the last ' + [string]$Minutes + ' minutes') }
+    } catch {
+        $lines = @('wmi activity log could not be read: ' + (Get-OneLine ([string]$_.Exception.Message)))
+    }
+    return $lines
 }
 
 function Get-SystemFacts {
@@ -1687,19 +1881,22 @@ function Get-SystemFacts {
         $osText = ([string]$o.Caption).Trim() + ' (version ' + [string]$o.Version + ', build ' + [string]$o.BuildNumber + ')'
     } catch { }
 
-    try {
-        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+    # this is the same subsystem the device list comes from, so its state is
+    # written down even when the machine name falls back to the computer name,
+    # and it is asked more than once for the same reason: an answer that never
+    # came is not an answer of "no".
+    $rCim = Invoke-TimedRead -Read { Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop } -Attempts 2 -Waits @(400)
+    Set-ReadState 'cim' $rCim.state
+    Log-Line ('machine questions: ' + (Format-ReadState $rCim.state))
+    if ($rCim.state['failed']) {
+        Warn-Line ('Windows Management would not answer the machine questions: ' + [string]$rCim.state['error'] + ' (' + (Format-ReadState $rCim.state) + ')')
+    } elseif ([int]$rCim.state['count'] -gt 0) {
+        $cs = @($rCim.items)[0]
         $maker = ([string]$cs.Manufacturer).Trim()
         $model = ([string]$cs.Model).Trim()
         if ($cs.TotalPhysicalMemory) {
             $ramText = ([math]::Round(([double]$cs.TotalPhysicalMemory) / 1073741824, 1)).ToString() + ' GB'
         }
-        Set-ReadState 'cim' 'answered'
-    } catch {
-        # this is the same subsystem the device list comes from, so its state is
-        # written down even when the machine name falls back to the computer name
-        Set-ReadState 'cim' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
-        Warn-Line ('Windows Management would not answer the machine questions: ' + [string]$_.Exception.Message)
     }
 
     try {
@@ -1775,12 +1972,138 @@ function Get-SystemFacts {
     }
 }
 
+function Update-DeviceScreen {
+    # Everything that follows a device read: the list, the counts, the line at
+    # the bottom and the empty card. The first read, the background ask and the
+    # Ask again button all come through here, so all three say the same thing.
+    Fill-DeviceList
+    $items = @()
+    try { $items = @($S['Devices']) } catch { $items = @() }
+    $prob = 0
+    $off = 0
+    $unk = 0
+    foreach ($d in $items) {
+        $kind = 'unknown'
+        try { $kind = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $kind = 'unknown' }
+        if ($kind -eq 'problem') { $prob = $prob + 1 }
+        elseif ($kind -eq 'off') { $off = $off + 1 }
+        elseif ($kind -eq 'unknown') { $unk = $unk + 1 }
+    }
+    Log-Line ('devices: ' + [string]$items.Count + ' listed, ' + [string]$prob + ' with a problem, ' + [string]$off + ' turned off, ' + [string]$unk + ' not reporting')
+    foreach ($d in $items) {
+        if ($d.Status -and $d.Status -ne 'OK') {
+            Log-Line ('device problem: ' + [string]$d.Class + ' | ' + [string]$d.Name + ' | status ' + [string]$d.Status + ' | problem ' + [string]$d.Problem + ' | driver ' + [string]$d.Version)
+        }
+    }
+    $S['Busy'] = $false
+    if ($items.Count -eq 0) {
+        Show-DeviceEmpty
+        Log-Line ('devices: the list is empty. ' + (Get-ReadStateText))
+    } else {
+        Stop-DeviceRetry
+        try { $lblDevEmpty.Visible = $false; $btnDevAgain.Visible = $false; $lvDevices.Visible = $true } catch { }
+        # the line above already says to press Start scan. The second line stays
+        # empty until a scan runs, and then carries the update count.
+        $lblSummary.Text = ''
+        Set-Ready (T-Fmt 'status.devicesFound' @([string]$items.Count))
+    }
+}
+
+function Show-DeviceEmpty {
+    # A blank screen is not an answer: it says which of the four Windows reads
+    # came back empty or failed, in words, and it offers to ask again from here
+    # instead of sending him to another tab.
+    $v = Get-DeviceVerdict
+    $why = (T 'status.whyEmpty')
+    $whyShort = $why
+    if ($v.kind -eq 'never') {
+        $src = (T ('read.' + [string]$v.key))
+        $why = (T-Fmt 'status.whyNever' @($src))
+        $whyShort = (T-Fmt 'status.whyNeverShort' @($src))
+    } elseif ($v.kind -eq 'failed') {
+        $src = (T ('read.' + [string]$v.key))
+        $why = (T-Fmt 'status.whyFailed' @($src, (Get-OneLine ([string]$v.error))))
+        # the strip is one line that has to fit: the error itself is in the card
+        # and in the log, and a long message here would be cut off mid-sentence
+        $whyShort = (T-Fmt 'status.whyFailedShort' @($src))
+    }
+    # the conclusion first, in the program's own words, so the first line of the
+    # log when this happens again is not four raw reads but what they added up
+    # to. The reads themselves follow on the next line.
+    $verdict = ('devices: verdict ' + [string]$v.kind)
+    if ($v.key) { $verdict = $verdict + ' on the ' + [string]$v.key + ' read' }
+    Log-Line ($verdict + '. ' + $why)
+    $lead = ''
+    if ($v.kind -ne 'empty') { $lead = (T 'dev.notYet') }
+    Set-Ready (T-Fmt 'status.noDevices' @($whyShort))
+    try { $lblDevSummary.Text = (T 'dev.sumEmpty') } catch { }
+    try {
+        $lblDevEmpty.Text = ($lead + (T-Fmt 'dev.emptyBody' @($why)))
+        $lblDevEmpty.Visible = $true
+        $btnDevAgain.Visible = $true
+        $lvDevices.Visible = $false
+    } catch { }
+}
+
+function Start-DeviceRetry {
+    # The screen has already said the read has not landed, so the window stays
+    # usable while Windows catches up. Six asks, five seconds apart, and then it
+    # stops by itself and leaves the card and the button in place.
+    if ($script:RenderMode) { return }
+    try {
+        Stop-DeviceRetry
+        $script:DevRetryLeft = 6
+        $script:DevRetryTimer = New-Object System.Windows.Forms.Timer
+        $script:DevRetryTimer.Interval = 5000
+        $script:DevRetryTimer.Add_Tick({ try { On-DeviceRetryTick } catch { } })
+        $script:DevRetryTimer.Start()
+        Log-Line 'devices: the read did not land, asking again in the background (up to 6 times)'
+    } catch {
+        Warn-Line ('could not start the background device ask: ' + $_.Exception.Message)
+    }
+}
+
+function Stop-DeviceRetry {
+    try { if ($script:DevRetryTimer) { $script:DevRetryTimer.Stop(); $script:DevRetryTimer.Dispose() } } catch { }
+    $script:DevRetryTimer = $null
+    $script:DevRetryLeft = 0
+}
+
+function On-DeviceRetryTick {
+    if ($script:DevRetryLeft -le 0) { Stop-DeviceRetry; return }
+    $script:DevRetryLeft = [int]$script:DevRetryLeft - 1
+    $left = [int]$script:DevRetryLeft
+    $S['Devices'] = Get-Inventory
+    $n = 0
+    try { $n = [int]@($S['Devices']).Count } catch { $n = 0 }
+    if ($n -gt 0) {
+        Stop-DeviceRetry
+        Update-DeviceScreen
+        Log-Line ('devices: the background ask landed, ' + [string]$n + ' devices')
+        return
+    }
+    Log-Line ('devices: background ask ' + [string](6 - $left) + ' of 6 came back empty')
+    if ($left -le 0) {
+        Stop-DeviceRetry
+        Show-DeviceEmpty
+        Log-Line ('devices: six background asks and still empty. ' + (Get-ReadStateText))
+    }
+}
+
 function Get-Inventory {
+    # How hard the three device reads try before the screen takes over: two asks
+    # with a short wait between them, then the window comes back and the
+    # background ask carries on. Holding the window shut for ten seconds was the
+    # old answer and it was the wrong one.
+    param([int]$DeviceAttempts = 2, [int[]]$DeviceWaits = @(250))
     if ($script:RenderMode -and $script:RenderSampleDevices) {
         # four devices, one of each kind, named as samples. The drawing code is
         # the real one; only the answer is made up, and it says so everywhere.
         Log-Line 'render: the device list is four labelled samples (-RenderSampleDevices), not this machine'
-        Set-ReadState 'present' 'ok 4 (samples)'
+        $stSample = New-ReadState
+        $stSample['reached'] = $true
+        $stSample['count'] = 4
+        Set-ReadState 'present' $stSample
         $samples = @()
         foreach ($spec in @(@('sample.ok', 'OK', 0, '10.0.1.1', 'SAMPLE-OK'),
                             @('sample.problem', 'Error', 10, '10.0.1.2', 'SAMPLE-PROBLEM'),
@@ -1799,82 +2122,63 @@ function Get-Inventory {
     if ($script:RenderMode -and $script:RenderEmptyDevices) {
         # the empty state is drawn by the same code as always; only the answer
         # is different, so what gets photographed is the real screen
-        Set-ReadState 'signed' 'ok 0'
-        Set-ReadState 'entities' 'ok 0'
-        Set-ReadState 'present' 'ok 0'
+        foreach ($k in @('signed', 'entities', 'present')) {
+            $stEmpty = New-ReadState
+            $stEmpty['reached'] = $true
+            $stEmpty['count'] = 0
+            Set-ReadState $k $stEmpty
+        }
         Log-Line 'render: the device list was forced empty on purpose (-RenderEmptyDevices)'
         return ,@()
     }
 
+    # All three device reads go through the same helper: timed, asked again
+    # while the answer is empty, and a failure that keeps its code and its id.
     $signedMap = @{}
-    $rows = @()
-    try {
-        $rows = @(Get-CimInstance -ClassName Win32_PnPSignedDriver -ErrorAction Stop)
-        foreach ($r in $rows) {
-            if ($r.DeviceID) { $signedMap[([string]$r.DeviceID).ToUpperInvariant()] = $r }
-        }
-        Set-ReadState 'signed' ('ok ' + [string]$rows.Count)
-        Log-Line ('Driver records read: ' + [string]$rows.Count)
-    } catch {
-        Set-ReadState 'signed' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
-        Warn-Line ('Could not read driver details: ' + $_.Exception.Message)
-        # a provider that is still starting answers the second time
-        Start-Sleep -Milliseconds 800
-        try {
-            $rows = @(Get-CimInstance -ClassName Win32_PnPSignedDriver -ErrorAction Stop)
-            foreach ($r in $rows) {
-                if ($r.DeviceID) { $signedMap[([string]$r.DeviceID).ToUpperInvariant()] = $r }
-            }
-            Set-ReadState 'signed' ('ok ' + [string]$rows.Count + ' (second try)')
-            Log-Line ('Driver records read on the second try: ' + [string]$rows.Count)
-        } catch {
-            Warn-Line ('Driver records failed twice: ' + $_.Exception.Message)
-        }
+    $rSigned = Invoke-TimedRead -Read { Get-CimInstance -ClassName Win32_PnPSignedDriver -ErrorAction Stop } -Attempts $DeviceAttempts -Waits $DeviceWaits
+    Set-ReadState 'signed' $rSigned.state
+    $rows = @($rSigned.items)
+    foreach ($r in $rows) {
+        if ($r.DeviceID) { $signedMap[([string]$r.DeviceID).ToUpperInvariant()] = $r }
+    }
+    Log-Line ('driver records: ' + (Format-ReadState $rSigned.state))
+    if ($rSigned.state['failed']) {
+        Warn-Line ('Could not read driver details: ' + [string]$rSigned.state['error'])
+    } elseif ([int]$rSigned.state['count'] -eq 0) {
+        Warn-Line ('the driver records came back empty, ' + (Format-ReadState $rSigned.state))
     }
 
     $hwMap = @{}
-    $ents = @()
-    try {
-        $ents = @(Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop)
-        foreach ($e in $ents) {
-            if (-not $e.DeviceID) { continue }
-            $ids = ''
-            if ($e.HardwareID) { $ids = ($e.HardwareID -join '; ') }
-            $hwMap[([string]$e.DeviceID).ToUpperInvariant()] = $ids
-        }
-        Set-ReadState 'entities' ('ok ' + [string]$ents.Count)
-    } catch {
-        Set-ReadState 'entities' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
-        Warn-Line ('Could not read the device records: ' + $_.Exception.Message)
+    $rEnts = Invoke-TimedRead -Read { Get-CimInstance -ClassName Win32_PnPEntity -ErrorAction Stop } -Attempts $DeviceAttempts -Waits $DeviceWaits
+    Set-ReadState 'entities' $rEnts.state
+    $ents = @($rEnts.items)
+    foreach ($e in $ents) {
+        if (-not $e.DeviceID) { continue }
+        $ids = ''
+        if ($e.HardwareID) { $ids = ($e.HardwareID -join '; ') }
+        $hwMap[([string]$e.DeviceID).ToUpperInvariant()] = $ids
     }
+    Log-Line ('device records: ' + (Format-ReadState $rEnts.state))
+    if ($rEnts.state['failed']) { Warn-Line ('Could not read the device records: ' + [string]$rEnts.state['error']) }
 
-    $present = @()
-    try { $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop) } catch {
-        Set-ReadState 'present' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
-        Warn-Line ('Could not list present devices: ' + $_.Exception.Message)
-    }
-    # This is the read that fills the screen, so one silent failure is not
-    # allowed to empty it: Windows Management answers slowly for a few seconds
-    # after a logon, and a provider that is still starting looks exactly like a
-    # machine with no devices.
-    if ($present.Count -eq 0) {
-        $waits = @(400, 1200, 2500)
-        $try = 0
-        foreach ($wait in $waits) {
-            Start-Sleep -Milliseconds $wait
-            $try = $try + 1
-            try {
-                $present = @(Get-PnpDevice -PresentOnly -ErrorAction Stop)
-            } catch {
-                Set-ReadState 'present' ('failed: ' + [string]$_.Exception.Message) ([string]$_.Exception.Message)
-                Warn-Line ('device list, try ' + [string]$try + ' after waiting: ' + $_.Exception.Message)
-                continue
-            }
-            Log-Line ('present devices: try ' + [string]$try + ' after waiting answered with ' + [string]$present.Count)
-            if ($present.Count -gt 0) { break }
+    $rPresent = Invoke-TimedRead -Read { Get-PnpDevice -PresentOnly -ErrorAction Stop } -Attempts $DeviceAttempts -Waits $DeviceWaits
+    Set-ReadState 'present' $rPresent.state
+    $present = @($rPresent.items)
+    Log-Line ('present devices: ' + (Format-ReadState $rPresent.state))
+    if ($rPresent.state['failed']) { Warn-Line ('Could not list present devices: ' + [string]$rPresent.state['error']) }
+
+    # When any of the three came back empty or failed, the log gets Windows' own
+    # record of failed WMI operations from the last few minutes. It is evidence
+    # and not a verdict: the channel is system-wide, so an event in the window
+    # may belong to another program, and the times are what say which.
+    if (-not $script:RenderMode) {
+        $trouble = $false
+        foreach ($k in @('signed', 'entities', 'present')) {
+            $st = $script:ReadState[$k]
+            if (-not $st -or $st['failed'] -or [int]$st['count'] -eq 0) { $trouble = $true }
         }
+        if ($trouble) { foreach ($wl in (Get-WmiFailureEvents)) { Log-Line $wl } }
     }
-    if ($present.Count -gt 0) { Set-ReadState 'present' ('ok ' + [string]$present.Count) }
 
     $items = New-Object System.Collections.ArrayList
 
@@ -3124,8 +3428,10 @@ function Get-FixPlan {
     }
 
     if ($family -eq 'disabled') {
-        $null = $add.Invoke('enable', (T 'plan.enable.label'), (T 'plan.enable.why'))
-        $null = $add.Invoke('restart', (T 'plan.restart.label'), (T 'plan.restart.why2'))
+        # A device he turned off is not a fault, and turning it back on is not a
+        # fix: it is undoing his decision. The plan explains and does nothing, so
+        # the single fix and the bulk fix both refuse it the same way.
+        $null = $add.Invoke('none', (T 'plan.offPurpose.label'), (T 'plan.offPurpose.why'))
     } elseif ($family -eq 'missing-driver') {
         if ($WuUpdate) { $null = $add.Invoke('wuinstall', (T-Fmt 'plan.wu.label' @([string]$WuUpdate.Version)), (T 'plan.wu.why')) }
         if ($StoreDriver) { $null = $add.Invoke('storeinstall', (T-Fmt 'plan.store.label' @([string]$StoreDriver['Version'])), (T 'plan.store.why')) }
@@ -3137,7 +3443,8 @@ function Get-FixPlan {
     } elseif ($family -eq 'reboot') {
         $null = $add.Invoke('none', (T 'plan.reboot.label'), (T 'plan.reboot.why'))
     } elseif ($family -eq 'hardware') {
-        $null = $add.Invoke('scan', (T 'plan.scan.label'), (T 'plan.scan.why'))
+        # Windows cannot see it, so there is nothing on this PC to repair
+        $null = $add.Invoke('none', (T 'plan.notThere.label'), (T 'plan.notThere.why'))
     } elseif ($family -eq 'resource' -or $family -eq 'blocked') {
         $null = $add.Invoke('none', (T 'plan.explain.label'), (T 'plan.explain.why'))
     } else {
@@ -3722,6 +4029,7 @@ function Invoke-WorkerHealth {
 }
 
 function Invoke-WorkerUpdateCheck {
+    param([switch]$CheckOnly)
     $payload = @{
         ok = $false; error = ''; latest = ''; zipName = ''; zipUrl = ''
         sumsUrl = ''; pageUrl = ''; checkedAt = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
@@ -3757,7 +4065,12 @@ function Invoke-WorkerUpdateCheck {
             try { $newer = ((Compare-DriverVersion ([string]$ScriptVersion) (([string]$payload['latest']) -replace '^[vV]', '')) -lt 0) } catch { $newer = $false }
             $payload['newer'] = $newer
             if ($newer) {
-                if (-not $payload['zipUrl'] -or -not $payload['sumsUrl']) {
+                if ($CheckOnly) {
+                    # A check that runs by itself only looks: it asks GitHub what
+                    # the newest version is and stops there. Nothing is downloaded
+                    # and nothing is installed unless he presses something.
+                    $payload['checkOnly'] = $true
+                } elseif (-not $payload['zipUrl'] -or -not $payload['sumsUrl']) {
                     $payload['verifyError'] = 'the release does not publish both the zip and checksums.txt'
                 } else {
                     $v = Invoke-UpdateStaging -ZipUrl ([string]$payload['zipUrl']) -SumsUrl ([string]$payload['sumsUrl']) -ZipName ([string]$payload['zipName'])
@@ -5835,7 +6148,11 @@ function Get-HealthModel {
         if ($null -ne $c -and [string]$c['wear'].status -eq 'available') {
             $wearNum = 0.0
             try { $wearNum = [double](([string]$c['wear'].value) -replace '[^0-9\.]', '') } catch { $wearNum = 0 }
-            $null = $diskMetrics.Add((New-Metric -Value (([string]$c['wear'].value) -replace '[^0-9\.]', '') -Unit (T 'cd.pct') -Label (T 'cd.wear') -Pct $wearNum))
+            # wear runs the other way from free space: a full bar is a worn-out
+            # disk, so it has to be coloured by the number, not left looking good
+            $wearLvl = 'ok'
+            if ($wearNum -ge 80) { $wearLvl = 'bad' } elseif ($wearNum -ge 50) { $wearLvl = 'warn' }
+            $null = $diskMetrics.Add((New-Metric -Value (([string]$c['wear'].value) -replace '[^0-9\.]', '') -Unit (T 'cd.pct') -Label (T 'cd.wear') -Pct $wearNum -Level $wearLvl))
             if ($wearNum -ge 80) { $diskLevel = 'bad' }
             elseif ($wearNum -ge 50) { if ((Get-MetricLevelRank $diskLevel) -lt 2) { $diskLevel = 'warn' } }
         }
@@ -7199,7 +7516,7 @@ if ($Mode -eq 'Worker') {
         } elseif ($WorkerTask -eq 'DeviceFix') {
             $payload = Invoke-WorkerDeviceFix -PickPath $PickFile
         } elseif ($WorkerTask -eq 'UpdateCheck') {
-            $payload = Invoke-WorkerUpdateCheck
+            $payload = Invoke-WorkerUpdateCheck -CheckOnly:$CheckOnly
         } elseif ($WorkerTask -eq 'Health') {
             $payload = Invoke-WorkerHealth
         } elseif ($WorkerTask -eq 'CleanupScan') {
@@ -7822,7 +8139,7 @@ $lvUpdates.GridLines = $false
 $lvUpdates.HideSelection = $false
 $lvUpdates.HeaderStyle = 'Nonclickable'
 $lvUpdates.BorderStyle = 'FixedSingle'
-$null = $lvUpdates.Columns.Add('', 30)
+$null = $lvUpdates.Columns.Add((T 'col.tick'), 30)
 $null = $lvUpdates.Columns.Add((T 'col.update'), 470)
 $null = $lvUpdates.Columns.Add((T 'col.version'), 90)
 $null = $lvUpdates.Columns.Add((T 'col.size'), 70)
@@ -7873,7 +8190,7 @@ $lblDevHint.Text = (T 'hint.rightClick')
 $lblDevHint.ForeColor = $uiCol.muted
 $lblDevHint.Location = New-Object System.Drawing.Point(508, 45)
 $lblDevHint.Size = New-Object System.Drawing.Size(250, 18)
-$lblDevHint.Visible = $false
+$lblDevHint.Visible = $true
 $grpDevices.Controls.Add($lblDevHint)
 
 $btnBackup = New-UiButton -Text (T 'btn.backup') -X 774 -Y 40 -W 158 -H 26
@@ -7889,11 +8206,18 @@ $lvDevices.MultiSelect = $false
 $lvDevices.HideSelection = $false
 $lvDevices.HeaderStyle = 'Nonclickable'
 $lvDevices.BorderStyle = 'FixedSingle'
-$null = $lvDevices.Columns.Add((T 'col.device'), 380)
-$null = $lvDevices.Columns.Add((T 'col.status'), 200)
-$null = $lvDevices.Columns.Add((T 'col.drvVersion'), 110)
-$null = $lvDevices.Columns.Add((T 'col.date'), 90)
-$null = $lvDevices.Columns.Add((T 'col.provider'), 136)
+# One list, used here and again when the language changes, so the two can never
+# drift apart. They did: the list was built with five columns and the language
+# switch renamed six, so the switch left the header reading Device | Class |
+# Status | Driver Version | Date with Provider gone.
+$script:DevCols = @(
+    @('col.device', 380),
+    @('col.status', 200),
+    @('col.drvVersion', 110),
+    @('col.date', 90),
+    @('col.provider', 136)
+)
+foreach ($dc in $script:DevCols) { $null = $lvDevices.Columns.Add((T $dc[0]), [int]$dc[1]) }
 $grpDevices.Controls.Add($lvDevices)
 
 # the empty state is a sentence in the card, not five column headers over
@@ -7907,6 +8231,36 @@ $lblDevEmpty.Size = New-Object System.Drawing.Size(900, 60)
 $lblDevEmpty.Visible = $false
 if ($arUi) { $lblDevEmpty.TextAlign = 'MiddleLeft' }
 $grpDevices.Controls.Add($lblDevEmpty)
+
+# a real button, not a sentence sending him to another tab: when the read has
+# not landed, this asks again from here. It is only shown in the empty state,
+# and it stays enabled while it asks, because a button that looks pressable and
+# does nothing is the fault that 1.21.2 was about.
+$btnDevAgain = New-UiButton -Text (T 'btn.devAgain') -X 16 -Y 146 -W 150 -H 28
+$btnDevAgain.Visible = $false
+if ($arUi) { $btnDevAgain.Left = (916 - 16 - 150) }
+$grpDevices.Controls.Add($btnDevAgain)
+$btnDevAgain.Add_Click({
+    if ($script:DevAsking) { Log-Line 'devices: ask again ignored, a read is already running'; return }
+    $script:DevAsking = $true
+    try {
+        Log-Line 'devices: ask again pressed'
+        Stop-DeviceRetry
+        Set-Ready (T 'dev.asking')
+        try { [System.Windows.Forms.Application]::DoEvents() } catch { }
+        $S['Devices'] = Get-Inventory
+        Update-DeviceScreen
+        $n = 0
+        try { $n = [int]@($S['Devices']).Count } catch { $n = 0 }
+        Log-Line ('devices: ask again answered with ' + [string]$n)
+        if ($n -eq 0) { Start-DeviceRetry }
+    } catch {
+        Warn-Line ('ask again failed: ' + $_.Exception.Message)
+        Show-Error 'Could not read the devices on this PC.' $_
+    } finally {
+        $script:DevAsking = $false
+    }
+})
 $lvDevices.Add_HandleCreated({ try { Fit-ListColumns $lvDevices } catch { } })
 $lvDevices.Add_Resize({ try { Fit-ListColumns $lvDevices } catch { } })
 $lvDevices.Add_ItemChecked({ try { Fit-ListColumns $lvDevices } catch { } })
@@ -8195,12 +8549,11 @@ function Apply-Language {
         $cmbFilter.SelectedIndex = $idx
     } catch { }
     try {
-        $lvDevices.Columns[0].Text = (T 'col.device')
-        $lvDevices.Columns[1].Text = (T 'col.class')
-        $lvDevices.Columns[2].Text = (T 'col.status')
-        $lvDevices.Columns[3].Text = (T 'col.drvVersion')
-        $lvDevices.Columns[4].Text = (T 'col.date')
-        $lvDevices.Columns[5].Text = (T 'col.provider')
+        # the same list the columns were built from, and never an index past the
+        # end: a caught exception here would leave half the header renamed
+        for ($ci = 0; $ci -lt $script:DevCols.Count; $ci++) {
+            if ($ci -lt $lvDevices.Columns.Count) { $lvDevices.Columns[$ci].Text = (T $script:DevCols[$ci][0]) }
+        }
     } catch { }
     try { $btnFixAll.Text = (T 'btn.fixAll') } catch { }
     try { $lblDevHint.Text = (T 'hint.rightClick') } catch { }
@@ -10506,53 +10859,13 @@ function On-Shown {
         } catch { }
 
         $S['Devices'] = Get-Inventory
-        Fill-DeviceList
-        $prob = 0
-        $off = 0
-        $unk = 0
-        foreach ($d in $S['Devices']) {
-            $kind = 'unknown'
-            try { $kind = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $kind = 'unknown' }
-            if ($kind -eq 'problem') { $prob = $prob + 1 }
-            elseif ($kind -eq 'off') { $off = $off + 1 }
-            elseif ($kind -eq 'unknown') { $unk = $unk + 1 }
-        }
-        Log-Line ('devices: ' + [string]$S['Devices'].Count + ' listed, ' + [string]$prob + ' with a problem, ' + [string]$off + ' turned off, ' + [string]$unk + ' not reporting')
-        foreach ($d in $S['Devices']) {
-            if ($d.Status -and $d.Status -ne 'OK') {
-                Log-Line ('device problem: ' + [string]$d.Class + ' | ' + [string]$d.Name + ' | status ' + [string]$d.Status + ' | problem ' + [string]$d.Problem + ' | driver ' + [string]$d.Version)
-            }
-        }
-        $S['Busy'] = $false
+        Update-DeviceScreen
         $devCount = 0
-        try { $devCount = [int]$S['Devices'].Count } catch { $devCount = 0 }
+        try { $devCount = [int]@($S['Devices']).Count } catch { $devCount = 0 }
         if ($devCount -eq 0) {
-            # a blank screen is not an answer: it says which Windows query came
-            # back empty, in words, and the log carries the same sentence
-            $why = (T 'status.whyEmpty')
-            $presentState = ''
-            try { $presentState = [string]$script:ReadState['present'] } catch { $presentState = '' }
-            $signedState = ''
-            try { $signedState = [string]$script:ReadState['signed'] } catch { $signedState = '' }
-            if ($presentState -like 'failed*') {
-                $why = (T-Fmt 'status.whyPnp' @((Get-OneLine ($presentState -replace '^failed:\s*', ''))))
-            } elseif ($signedState -like 'failed*') {
-                $why = (T-Fmt 'status.whyCim' @((Get-OneLine ($signedState -replace '^failed:\s*', ''))))
-            }
-            Set-Ready (T-Fmt 'status.noDevices' @($why))
-            try { $lblDevSummary.Text = (T 'dev.sumEmpty') } catch { }
-            try {
-                $lblDevEmpty.Text = (T-Fmt 'dev.emptyBody' @($why))
-                $lblDevEmpty.Visible = $true
-                $lvDevices.Visible = $false
-            } catch { }
-            Log-Line ('devices: the list is empty. ' + (Get-ReadStateText))
-        } else {
-            try { $lblDevEmpty.Visible = $false; $lvDevices.Visible = $true } catch { }
-            # the line above already says to press Start scan. The second line
-            # stays empty until a scan runs, and then carries the update count.
-            $lblSummary.Text = ''
-            Set-Ready (T-Fmt 'status.devicesFound' @([string]$devCount))
+            # the read has not landed: the screen says so and Windows is asked
+            # again on a timer, instead of the window staying shut until it does
+            Start-DeviceRetry
         }
     } catch {
         Show-Error 'Could not read the devices on this PC.' $_
@@ -10618,6 +10931,29 @@ function Apply-UpdateInfo {
     }
 }
 
+function Invoke-UpdateApplyAsk {
+    # The one question that stands between a downloaded release and this PC
+    # changing. Default is No, and No changes nothing and says so.
+    param($Data)
+    if ($null -eq $Data) { return $false }
+    $latest = ''
+    try { $latest = [string]$Data.latest } catch { $latest = '' }
+    $ans = 'No'
+    try {
+        $ans = ([System.Windows.Forms.MessageBox]::Show((T-Fmt 'dlg.update.apply.body' @($latest)), (T 'dlg.update.apply.title'), 'YesNo', 'Question', 'No')).ToString()
+    } catch { $ans = 'No' }
+    Log-Line ('update: the install question was answered ' + $ans)
+    if ($ans -ne 'Yes') {
+        Set-Status (T-Fmt 'status.updateReady' @($latest))
+        return $false
+    }
+    if (Start-SelfUpdate $Data) {
+        try { $form.Close() } catch { }
+        return $true
+    }
+    return $false
+}
+
 function On-UpdateTick {
     try {
         $out = [string]$S['UpdateOut']
@@ -10659,10 +10995,18 @@ function On-UpdateTick {
                 Log-Line 'update: this version was already tried in the last six hours, so it is not tried again'
                 Set-Status (T-Fmt 'status.updateStaged' @([string]$data.latest))
             } else {
-                if (Start-SelfUpdate $data) {
-                    try { $form.Close() } catch { }
+                # Only the Download update button can lead to an install, and only
+                # after a second, explicit yes. A check that runs by itself never
+                # changes anything on this PC, which is what the window says.
+                $ask = $false
+                try { $ask = [bool]$S['UpdateAskApply'] } catch { $ask = $false }
+                $S['UpdateAskApply'] = $false
+                if ($ask) {
+                    $S['UpdateVerified'] = $data
+                    Invoke-UpdateApplyAsk $data
                     return
                 }
+                Log-Line 'update: a newer version is available; an automatic check does not download or install it'
             }
         } else {
             $newer = $false
@@ -10745,7 +11089,7 @@ function Invoke-UpdateCheckNow {
 }
 
 function Start-UpdateCheck {
-    param([switch]$Force)
+    param([switch]$Force, [switch]$CheckOnly)
     $cache = Read-UpdateCache
     if ($cache -and -not $Force) {
         $fresh = $false
@@ -10763,7 +11107,10 @@ function Start-UpdateCheck {
     $out = Join-Path $env:TEMP ('drivertool-update-' + [guid]::NewGuid().ToString('N') + '.json')
     $S['UpdateOut'] = $out
     $S['UpdateStart'] = Get-Date
-    $launch = Get-WorkerLaunch -Task 'UpdateCheck' -OutPath $out -PicksPath ''
+    $launch = Get-WorkerLaunch -Task 'UpdateCheck' -OutPath $out -PicksPath '' -CheckOnly:$CheckOnly
+    # only a check he started himself may lead to an install, and only after a
+    # second yes; the automatic one is remembered as "look only"
+    $S['UpdateAskApply'] = (-not $CheckOnly)
 
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -11656,13 +12003,24 @@ function Start-BulkFix {
     $items = New-Object System.Collections.ArrayList
     $names = New-Object System.Collections.ArrayList
     $skipped = 0
+    $offPurpose = 0
+    $notThere = 0
 
     foreach ($d in $S['Devices']) {
         if (-not $d.Status -or [string]$d.Status -eq 'OK') { continue }
         if (Test-RiskyDevice ([string]$d.Class)) { $skipped = $skipped + 1; continue }
+        # A device he turned off on purpose is not broken, and a device that is
+        # not connected cannot be fixed from here. Neither is touched, and both
+        # are counted out loud rather than silently left out.
+        $kind = 'unknown'
+        try { $kind = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $kind = 'unknown' }
+        if ($kind -eq 'off') { $offPurpose = $offPurpose + 1; continue }
         $ctx = $null
         try { $ctx = Get-DeviceFixContext $d } catch { $ctx = $null }
         if ($null -eq $ctx) { continue }
+        $fam = ''
+        try { $fam = [string]$ctx.State['Family'] } catch { $fam = '' }
+        if ($fam -eq 'hardware') { $notThere = $notThere + 1; continue }
         $first = $null
         foreach ($s in $ctx.Plan) {
             if ($s.Action -eq 'restart' -or $s.Action -eq 'enable' -or $s.Action -eq 'scan') { $first = $s; break }
@@ -11674,12 +12032,16 @@ function Start-BulkFix {
 
     if ($items.Count -eq 0) {
         $m = (T 'bulk.none')
+        if ($offPurpose -gt 0) { $m = $m + "`r`n`r`n" + (T-Fmt 'bulk.offPurpose' @([string]$offPurpose)) }
+        if ($notThere -gt 0) { $m = $m + "`r`n`r`n" + (T-Fmt 'bulk.notThere' @([string]$notThere)) }
         if ($skipped -gt 0) { $m = $m + "`r`n`r`n" + (T-Fmt 'bulk.noneSkipped' @([string]$skipped)) }
         try { [System.Windows.Forms.MessageBox]::Show($m, (T 'dlg.fixAll.title'), 'OK', 'Information') | Out-Null } catch { }
         return
     }
 
     $msg = (T-Fmt 'bulk.ask' @([string]$items.Count)) + "`r`n`r`n" + ($names -join "`r`n") + "`r`n`r`n"
+    if ($offPurpose -gt 0) { $msg = $msg + (T-Fmt 'bulk.offPurpose' @([string]$offPurpose)) + "`r`n`r`n" }
+    if ($notThere -gt 0) { $msg = $msg + (T-Fmt 'bulk.notThere' @([string]$notThere)) + "`r`n`r`n" }
     if ($skipped -gt 0) { $msg = $msg + (T-Fmt 'bulk.skipped' @([string]$skipped)) + "`r`n`r`n" }
     $msg = $msg + (T 'bulk.safety')
     $ans = 'No'
@@ -11698,11 +12060,18 @@ function Start-BulkFix {
     $fixed = 0
     $still = 0
     foreach ($d in $S['Devices']) {
-        if (-not $d.Status -or [string]$d.Status -eq 'OK') { continue }
-        $still = $still + 1
+        $k = 'unknown'
+        try { $k = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $k = 'unknown' }
+        # the same rule as the headline: a device that is off, or that Windows
+        # will not report on, is not counted as a problem here either
+        if ($k -eq 'problem') { $still = $still + 1 }
     }
     $before = 0
-    foreach ($d in $S['Before']) { if ($d.Status -and $d.Status -ne 'OK') { $before = $before + 1 } }
+    foreach ($d in $S['Before']) {
+        $k0 = 'unknown'
+        try { $k0 = (Get-DeviceAttention -Status ([string]$d.Status) -Problem $d.Problem) } catch { $k0 = 'unknown' }
+        if ($k0 -eq 'problem') { $before = $before + 1 }
+    }
 
     $summary = (T-Fmt 'bulk.summary' @([string]$items.Count))
     if ([bool]$r.ok) { $summary = $summary + (T 'bulk.allOk') } else { $summary = $summary + (T-Fmt 'bulk.someBad' @([string]$r.detail)) }
@@ -11787,7 +12156,18 @@ $btnStop.Add_Click({
 })
 
 $btnDownload.Add_Click({
-    try { Start-UpdateCheck -Force } catch { Show-Error 'The update could not be downloaded.' $_ }
+    try {
+        Log-Line 'update: download pressed'
+        $ready = $null
+        try { $ready = $S['UpdateVerified'] } catch { $ready = $null }
+        if ($ready) {
+            # it was downloaded and checked a moment ago and he said not yet;
+            # asking again costs one press and nothing comes down twice
+            Invoke-UpdateApplyAsk $ready
+        } else {
+            Start-UpdateCheck -Force
+        }
+    } catch { Show-Error 'The update could not be downloaded.' $_ }
 })
 
 $btnScan.Add_Click({
@@ -11907,11 +12287,12 @@ $form.Add_Shown({
     if ($script:RenderMode) { return }
     try { $form.Activate() } catch { }
     try { On-Shown } catch { Show-Error 'Startup failed.' $_ }
-    try { Start-UpdateCheck } catch { }
+    try { Start-UpdateCheck -CheckOnly } catch { }
 })
 
 $form.Add_FormClosing({
     param($sender, $e)
+    try { Stop-DeviceRetry } catch { }
     try {
         if ($S['Busy']) {
             $e.Cancel = $true
@@ -12114,6 +12495,23 @@ function Invoke-RenderShots {
         } catch {
             Log-Line ('render: the update search could not run: ' + [string]$_.Exception.Message)
         }
+    }
+
+    if ($script:RenderSwitchTo) {
+        # the header fault only appeared when the language was actually changed,
+        # so the picture has to be of a window that was switched, not a fresh one
+        $was = [string]$script:Lang
+        try {
+            $script:Lang = [string]$script:RenderSwitchTo
+            Apply-Language
+            $facts['switchedFrom'] = $was
+            $facts['switchedTo'] = [string]$script:Lang
+            Log-Line ('render: the language was switched from ' + $was + ' to ' + [string]$script:Lang + ' before the pictures')
+        } catch {
+            $facts['switchError'] = [string]$_.Exception.Message
+            Log-Line ('render: the language switch failed: ' + [string]$_.Exception.Message)
+        }
+        & $pump 600
     }
 
     $blank = 0

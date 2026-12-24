@@ -9,8 +9,11 @@ name: render-window
 # reports, once with -RenderEmptyDevices, which makes the device read return
 # nothing so the empty branch draws its explanation, and once with
 # -RenderSampleDevices, which draws four labelled samples, one of each kind, so
-# the headline can be photographed with every clause in it. The three sets go
-# to separate folders.
+# the headline can be photographed with every clause in it, and once with
+# -RenderSwitchTo, which changes the language inside the running window through
+# the same code the Settings dialog uses and then draws, so the header can be
+# seen after a switch rather than in a window that started in that language.
+# The four sets go to separate folders.
 #
 # Exit codes from the render, so a failure says which failure it was:
 #   0  four pictures, all drawn
@@ -43,7 +46,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ar]
-        shot: [real, empty, sample]
+        shot: [real, empty, sample, switch]
     steps:
       - uses: actions/checkout@v4
 
@@ -85,6 +88,7 @@ jobs:
           $renderArgs = @{ Mode = 'Render'; Lang = $env:LANG_CODE; RenderOut = $out }
           if ($env:SHOT -eq 'empty') { $renderArgs['RenderEmptyDevices'] = $true }
           if ($env:SHOT -eq 'sample') { $renderArgs['RenderSampleDevices'] = $true }
+          if ($env:SHOT -eq 'switch') { $renderArgs['RenderSwitchTo'] = $(if ($env:LANG_CODE -eq 'ar') { 'en' } else { 'ar' }) }
           if ($env:DO_SCAN -eq 'true') { $renderArgs['RenderScan'] = $true }
           & $env:RENDER_SCRIPT @renderArgs
           $code = $LASTEXITCODE

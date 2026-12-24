@@ -1,4 +1,4 @@
-﻿PC Care 1.21.12
+﻿PC Care 1.21.13
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,32 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.13
+- An empty device list is no longer treated as a success. Every Windows read
+  that comes back empty is asked again, and the log now says how long each one
+  took and how many times it was asked, so an empty answer in 40 milliseconds
+  and an empty answer after six seconds can be told apart.
+- When the list is empty, the card says which of the four reads failed, in
+  words, instead of showing a blank table. It only says "Windows answered, but
+  with no devices at all" when all four actually answered.
+- The window is no longer held shut while Windows catches up. It opens with the
+  reason on screen, a timer asks again in the background, and the "Ask again"
+  button in the card asks immediately.
+- A failed read records its error code in hex and the error id, and when a read
+  comes back empty the log also carries any failed WMI operation Windows
+  recorded in the last five minutes. The log starts with the program's own
+  conclusion about which read was to blame.
+- "Fix the safe things" no longer switches back on a device you turned off. A
+  disabled device is a choice, not a fault: it is not counted as a problem, the
+  safe fix leaves it alone and says so, and a device that is not connected is
+  left alone the same way.
+- The automatic update check now only looks. It asks GitHub for the newest
+  version and stops there; nothing is downloaded or installed by itself. The
+  Download update button downloads the release, checks the checksum, and asks
+  before installing, with No as the default.
+- The Devices header no longer breaks when the language is changed: the list is
+  built and renamed from one list of columns, so the Provider column stays.
 
 What is new in 1.21.12
 - The line under the tabs stops calling every unusual device a fault. It now
