@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.17
+  PC Care 1.21.18
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -104,7 +104,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.17'
+$ScriptVersion = '1.21.18'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -970,6 +970,9 @@ $script:Str['note.s2'] = @{ en = '2. If that button is greyed out: Device Manage
 $script:Str['note.s3'] = @{ en = '3. If the PC itself misbehaves: Start -> "Create a restore point" -> System Restore -> choose the point named "PC Care".'; ar = '3. لو الجهاز نفسه بايظ: Start -> "Create a restore point" -> System Restore -> اختار النقطة اللي اسمها "PC Care".' }
 $script:Str['note.s4'] = @{ en = '4. If the screen or the network stops working: hold Shift while you click Restart to get into Safe Mode, then do step 1 or 2 there.'; ar = '4. لو الشاشة أو الشبكة وقعت: دوس Restart وانت ماسك Shift عشان تدخل Safe Mode، وبعدها اعمل خطوة 1 أو 2 هناك.' }
 $script:Str['bk.notAttempted'] = @{ en = 'not attempted'; ar = 'ماتجربتش' }
+$script:Str['rp.title'] = @{ en = 'Run the repair without a restore point?'; ar = 'أشغّل الإصلاح من غير نقطة استعادة؟' }
+$script:Str['rp.continueAnyway'] = @{ en = 'A restore point is the way back from this repair. Without one there is no way back from here. Run it anyway?'; ar = 'نقطة الاستعادة هي طريق الرجوع من الإصلاح ده. من غيرها مفيش رجوع من هنا. أشغّله برضه؟' }
+$script:Str['rp.declined'] = @{ en = 'Nothing was run: no restore point was made, and you chose not to go on without one.'; ar = 'مفيش حاجة اشتغلت: مفيش نقطة استعادة اتعملت، واخترت ماتكملش من غيرها.' }
 $script:Str['bk.sysProtOff'] = @{ en = 'System Protection is turned off on this PC, so no restore point was made.'; ar = 'حماية النظام مقفولة على الكمبيوتر ده، فمفيش نقطة استعادة اتعملت.' }
 $script:Str['bk.failed'] = @{ en = 'Windows did not make a restore point: {0}'; ar = 'ويندوز ماعملش نقطة استعادة: {0}' }
 $script:Str['bk.created'] = @{ en = 'Restore point created.'; ar = 'نقطة الاستعادة اتعملت.' }
@@ -2851,6 +2854,75 @@ function New-DriverBackup {
     $rec['seconds'] = [int]$sw.Elapsed.TotalSeconds
     $rec['ok'] = $true
     return $rec
+}
+
+function New-RestorePoint {
+    # One restore point, and the truth about it: made, refused because System
+    # Protection is off, or failed with Windows' own words. Never a claim that
+    # one exists when none does.
+    param([string]$Why = 'PC Care')
+    $out = @{ ok = $false; made = $false; line = ''; name = '' }
+    $off = $false
+    try {
+        $v = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore' -Name 'DisableSR' -ErrorAction Stop).DisableSR
+        if ([int]$v -eq 1) { $off = $true }
+    } catch { $off = $false }
+    if ($off) {
+        $out['line'] = (T 'bk.sysProtOff')
+        Log-Line ('restore point: System Protection is off, so none was made (' + $Why + ')')
+        return $out
+    }
+    $name = 'PC Care - ' + $Why + ' ' + (Get-Date).ToString('yyyy-MM-dd HH:mm')
+    $before = -1
+    try {
+        foreach ($p in @(Get-ComputerRestorePoint -ErrorAction Stop)) {
+            $sq = -1
+            try { $sq = [int]$p.SequenceNumber } catch { $sq = -1 }
+            if ($sq -gt $before) { $before = $sq }
+        }
+    } catch { $before = -1 }
+    try {
+        Checkpoint-Computer -Description $name -RestorePointType 'MODIFY_SETTINGS' -ErrorAction Stop
+    } catch {
+        $out['line'] = (T-Fmt 'bk.failed' @((Get-OneLine $_.Exception.Message)))
+        Log-Line ('restore point failed: ' + $_.Exception.Message)
+        return $out
+    }
+    $after = -1
+    try {
+        foreach ($p in @(Get-ComputerRestorePoint -ErrorAction Stop)) {
+            $sq = -1
+            try { $sq = [int]$p.SequenceNumber } catch { $sq = -1 }
+            if ($sq -gt $after) { $after = $sq }
+        }
+    } catch { $after = -1 }
+    if ($after -gt $before) {
+        $out['ok'] = $true
+        $out['made'] = $true
+        $out['name'] = $name
+        $out['line'] = (T 'bk.created')
+        Log-Line ('restore point created: ' + $name)
+    } else {
+        $out['line'] = (T 'bk.noPoint')
+        Log-Line 'restore point: Windows accepted the request but no point appeared'
+    }
+    return $out
+}
+
+function Confirm-RestorePointBeforeRepair {
+    # A repair may only run on a checkpoint that exists. When one could not be
+    # made the question says so in Windows' own words, and the answer that runs
+    # the repair anyway is No.
+    param([string]$Why)
+    if ($script:RenderMode) { return $true }
+    $rp = New-RestorePoint -Why $Why
+    try { Set-Ready ([string]$rp.line) } catch { }
+    if ($rp.ok) { return $true }
+    $msg = [string]$rp.line + "`r`n`r`n" + (T 'rp.continueAnyway')
+    $ans = 'No'
+    try { $ans = ([System.Windows.Forms.MessageBox]::Show($msg, (T 'rp.title'), 'YesNo', 'Question', 'No')).ToString() } catch { $ans = 'No' }
+    Log-Line ('repair: no restore point was made, continuing anyway was answered ' + $ans)
+    return ($ans -eq 'Yes')
 }
 
 function Get-InstallJournalPath {
@@ -9977,6 +10049,13 @@ function Show-Maintenance {
             $out = Join-Path $env:TEMP ('drivertool-repair-' + [guid]::NewGuid().ToString('N') + '.json')
             $log = $out + '.log'
             Log-Line ('maintenance: repair started, disk scan=' + [string]$chkDisk.Checked)
+            if (-not (Confirm-RestorePointBeforeRepair -Why 'before the maintenance repair')) {
+                $lStatus.Text = (T 'rp.declined')
+                $bRepair.Enabled = $true
+                $bScanTemp.Enabled = $true
+                $bClean.Enabled = $true
+                return
+            }
             $ok = Start-WorkerProcess -Task 'Repair' -OutPath $out -PicksPath $pick -Elevated
             if (-not $ok) {
                 $lStatus.Text = (T 'mnt.refused')
@@ -10129,6 +10208,12 @@ function Show-Maintenance {
             [System.IO.File]::WriteAllText($pick, (@{ action = 'repair' } | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
             $out = Join-Path $env:TEMP ('drivertool-wu-' + [guid]::NewGuid().ToString('N') + '.json')
             Log-Line 'maintenance: Windows Update repair started'
+            if (-not (Confirm-RestorePointBeforeRepair -Why 'before the Windows Update repair')) {
+                $lStatus.Text = (T 'rp.declined')
+                $bWuRepair.Enabled = $true
+                $bWuUndo.Enabled = $true
+                return
+            }
             $ok = Start-WorkerProcess -Task 'WuRepair' -OutPath $out -PicksPath $pick -Elevated
             if (-not $ok) { $lStatus.Text = (T 'mnt.refused'); $bWuRepair.Enabled = $true; $bWuUndo.Enabled = $true; return }
             & $waitFor $out '' 600

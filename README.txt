@@ -1,4 +1,4 @@
-﻿PC Care 1.21.17
+﻿PC Care 1.21.18
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,16 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.18
+- The maintenance repair and the Windows Update repair now take a restore
+  point first, and check that it really exists: Windows is asked whether
+  System Protection is on, the point is created, and the list of points is
+  read again to confirm a new one appeared.
+- If no point can be made, the program says so in Windows' own words and asks
+  before running the repair anyway. The answer is No unless you say otherwise,
+  and nothing runs if you say No.
+- The repair never assumes a checkpoint exists when it does not.
 
 What is new in 1.21.17
 - The undo has a button of its own on the Devices card, and it is only there
