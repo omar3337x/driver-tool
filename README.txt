@@ -1,4 +1,4 @@
-﻿PC Care 1.21.20
+﻿PC Care 1.21.22
 
 A small window that lists every device on this PC with its current driver, asks
 Windows Update for driver updates, installs only the ones you pick, checks the
@@ -10,6 +10,18 @@ No console is left open, and nothing is installed on the PC.
 The exe stands alone. The whole script is inside it, so PCCare.ps1 does not
 need to sit next to it. The .cmd and the .ps1 are still there if you prefer to
 run without building.
+
+What is new in 1.21.22
+- Every sentence that takes a number was read again, in both languages, and
+  rewritten so it stays right whatever the number is. A count now sits in a
+  label - "Devices: 4", "Updates waiting: 2", "Files deleted: 3" - instead of
+  inside a noun that has to agree with it, which is what produced "1 devices"
+  and "4 file(s)".
+- The Arabic count sentences were rewritten the same way, in the same voice as
+  the rest of the window, so no Arabic sentence depends on whether the number
+  is 3 or 30.
+- The backup note and the HTML report now carry the name PC Care instead of
+  the old Arabic name of the tool.
 
 What is new in 1.21.20
 - Build machine only: the sample battery and the sample startup list now reach

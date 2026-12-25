@@ -1,5 +1,5 @@
 ﻿<#
-  PC Care 1.21.21
+  PC Care 1.21.22
   A small window that lists every device on this PC with its current driver,
   asks Windows Update for available driver updates, and installs only the ones
   you pick. It also checks the health of the disks, the battery, the memory and
@@ -116,7 +116,7 @@ $script:RenderSampleDevices = [bool]$RenderSampleDevices
 $ErrorActionPreference = 'Continue'
 $ProgressPreference    = 'SilentlyContinue'
 
-$ScriptVersion = '1.21.21'
+$ScriptVersion = '1.21.22'
 $StartedAt     = Get-Date
 $Stamp         = $StartedAt.ToString('yyyy-MM-dd_HH-mm-ss')
 
@@ -180,24 +180,24 @@ $script:Str = @{
 
     'status.starting'         = @{ en = 'Starting...'; ar = 'بيبدأ...' }
     'status.readingDevices'   = @{ en = 'Reading devices...'; ar = 'بيقرا الأجهزة...' }
-    'status.devicesFound'     = @{ en = '{0} devices found. Press Start scan when you want the Windows Update check.'; ar = '{0} جهاز. دوس ابدأ الفحص لما تحب يسأل Windows Update.' }
+    'status.devicesFound'     = @{ en = 'Devices found: {0}. Press Start scan when you want the Windows Update check.'; ar = 'أجهزة اتقريت: {0}. دوس ابدأ الفحص لما تحب يسأل Windows Update.' }
     'status.notScanned'       = @{ en = 'Not scanned yet. Press Start scan to ask Windows Update.'; ar = 'لسه مفيش فحص. دوس ابدأ الفحص عشان يسأل Windows Update.' }
     'status.scanning'         = @{ en = 'Asking Windows Update for driver updates. This can take up to two minutes.'; ar = 'بيسأل Windows Update عن تحديثات الدرايفرات. ممكن ياخد لحد دقيقتين.' }
     'status.scanStopped'      = @{ en = 'Stopped. The Windows Update search was cancelled, nothing was changed.'; ar = 'اتوقف. البحث في Windows Update اتلغى، ومفيش أي حاجة اتغيرت.' }
     'status.stopped'          = @{ en = 'Stopped. Nothing was changed.'; ar = 'اتوقف. مفيش أي حاجة اتغيرت.' }
-    'status.updatesAvailable' = @{ en = '{0} driver update(s) available. Nothing is installed until you tick one and press Install.'; ar = '{0} تحديث درايفر متاح. مفيش أي حاجة بتتثبت غير لما تعلّم وتدوس تثبيت.' }
+    'status.updatesAvailable' = @{ en = 'Driver updates available: {0}. Nothing is installed until you tick one and press Install.'; ar = 'تحديثات درايفر متاحة: {0}. مفيش أي حاجة بتتثبت غير لما تعلّم وتدوس تثبيت.' }
     'status.noUpdates'        = @{ en = 'Windows Update has no newer driver for this PC right now.'; ar = 'Windows Update ماعندهوش درايفر أحدث للكمبيوتر ده دلوقتي.' }
     'status.noUpdatesLong'    = @{ en = 'No driver updates from Windows Update. Graphics, chipset and BIOS drivers come from the vendor - open the report for the links.'; ar = 'مفيش تحديثات من Windows Update. درايفرات كارت الشاشة والـchipset والـBIOS بتيجي من الشركة - افتح التقرير للينكات.' }
     'status.wuFailed'         = @{ en = 'Windows Update could not be searched.'; ar = 'مش قادر يسأل Windows Update.' }
     'status.wuFailedSummary'  = @{ en = 'Windows Update search failed.'; ar = 'البحث في Windows Update فشل.' }
-    'status.installing'       = @{ en = 'Copying the current drivers to a backup folder first, then installing {0} update(s). This can take a few minutes.'; ar = 'بينسخ الدرايفرات الحالية في فولدر نسخة احتياطية الأول، وبعدها يثبّت {0} تحديث. ممكن ياخد كام دقيقة.' }
+    'status.installing'       = @{ en = 'Copying the current drivers to a backup folder first, then installing them ({0}). This can take a few minutes.'; ar = 'بينسخ الدرايفرات الحالية في فولدر نسخة احتياطية الأول، وبعدها يثبّت التحديثات دي ({0}). ممكن ياخد كام دقيقة.' }
     'status.installingNoBk'   = @{ en = 'Installing without a backup, as you chose.'; ar = 'بيثبّت من غير نسخة احتياطية، زي ما اخترت.' }
     'status.installNotStart'  = @{ en = 'The install did not start.'; ar = 'التثبيت مابدأش.' }
     'status.backupWorking'    = @{ en = 'Copying the drivers that are on this PC now. Windows may ask for permission.'; ar = 'بينسخ الدرايفرات اللي على الكمبيوتر دلوقتي. ويندوز ممكن يطلب صلاحية.' }
     'status.backupNotStart'   = @{ en = 'The backup did not start.'; ar = 'النسخة الاحتياطية مابدأتش.' }
     'status.backupDone'       = @{ en = 'Driver backup: {0}'; ar = 'نسخة احتياطية للدرايفرات: {0}' }
     'status.backupFailed'     = @{ en = 'The driver backup did not work.'; ar = 'النسخة الاحتياطية ماعملتش.' }
-    'status.bulkWorking'      = @{ en = 'Trying one safe step on {0} device(s). Windows may ask for permission.'; ar = 'بيجرّب خطوة آمنة واحدة على {0} جهاز. ويندوز ممكن يطلب صلاحية.' }
+    'status.bulkWorking'      = @{ en = 'Trying one safe step on each device in this list ({0}). Windows may ask for permission.'; ar = 'بيجرّب خطوة آمنة واحدة على كل جهاز في القايمة دي ({0}). ويندوز ممكن يطلب صلاحية.' }
     'status.bulkDone'         = @{ en = 'Done with the bulk step. Check the device list for what changed.'; ar = 'خلصت خطوة الإصلاح الجماعي. بص على قايمة الأجهزة عشان تشوف إيه اللي اتغير.' }
     'status.report'           = @{ en = 'Report: {0}'; ar = 'التقرير: {0}' }
     'status.timeoutTask'      = @{ en = 'The task took too long and was stopped. Check the internet connection and press Start scan again.'; ar = 'المهمة خدت وقت أطول من اللازم فاتوقفت. اتأكد من النت ودوس ابدأ الفحص تاني.' }
@@ -213,18 +213,18 @@ $script:Str = @{
     'status.scriptMissing'    = @{ en = 'PCCare.ps1 is missing next to the program. Keep PCCare.ps1 in the same folder as PCCare.exe.'; ar = 'PCCare.ps1 مش موجود جنب البرنامج. سيبه في نفس الفولدر بتاع PCCare.exe.' }
 
     'dlg.confirmInstall.title'= @{ en = 'Confirm install'; ar = 'تأكيد التثبيت' }
-    'dlg.confirmInstall.body' = @{ en = 'Install these {0} driver update(s)?' + "`r`n`r`n" + '{1}' + "`r`n" + 'First the tool copies the drivers that are on this PC now to a folder on the Desktop (Driver Backups). If that copy fails, nothing is installed.' + "`r`n`r`n" + 'Windows may ask to restart afterwards. Nothing else on the PC is touched.'; ar = 'أثبّت {0} تحديث درايفر دول؟' + "`r`n`r`n" + '{1}' + "`r`n" + 'الأداة هتنسخ درايفرات الكمبيوتر الحالية في فولدر Driver Backups على الديسكتوب الأول. لو النسخ فشل، مش هيثبّت حاجة.' + "`r`n`r`n" + 'ويندوز ممكن يطلب ريستارت بعدها. مفيش أي حاجة تانية على الكمبيوتر هتتلمس.' }
+    'dlg.confirmInstall.body' = @{ en = 'Install these driver updates ({0})?' + "`r`n`r`n" + '{1}' + "`r`n" + 'First the tool copies the drivers that are on this PC now to a folder on the Desktop (Driver Backups). If that copy fails, nothing is installed.' + "`r`n`r`n" + 'Windows may ask to restart afterwards. Nothing else on the PC is touched.'; ar = 'أثبّت تحديثات الدرايفر دي ({0})؟' + "`r`n`r`n" + '{1}' + "`r`n" + 'الأداة هتنسخ درايفرات الكمبيوتر الحالية في فولدر Driver Backups على الديسكتوب الأول. لو النسخ فشل، مش هيثبّت حاجة.' + "`r`n`r`n" + 'ويندوز ممكن يطلب ريستارت بعدها. مفيش أي حاجة تانية على الكمبيوتر هتتلمس.' }
     'dlg.pickFirst'           = @{ en = 'Tick at least one update first.'; ar = 'علّم على تحديث واحد على الأقل الأول.' }
     'dlg.done.title'          = @{ en = 'Done'; ar = 'خلص' }
     'dlg.done.installed'      = @{ en = 'Installed {0} of {1}.'; ar = 'اتثبت {0} من {1}.' }
     'dlg.done.failed'         = @{ en = '{0} did not install.'; ar = '{0} ماتثبتوش.' }
-    'dlg.done.changed'        = @{ en = '{0} device(s) changed.'; ar = '{0} جهاز اتغير.' }
+    'dlg.done.changed'        = @{ en = 'Devices changed: {0}.'; ar = 'أجهزة اتغيرت: {0}.' }
     'dlg.done.restart'        = @{ en = 'Restart the PC to finish.'; ar = 'اعمل ريستارت للكمبيوتر عشان يكمل.' }
     'dlg.done.report'         = @{ en = 'Full report: {0}'; ar = 'التقرير الكامل: {0}' }
     'dlg.done.backup'         = @{ en = 'Backup of the old drivers: {0}'; ar = 'نسخة الدرايفرات القديمة: {0}' }
 
     'dlg.backupDone.title'    = @{ en = 'Backup'; ar = 'النسخة الاحتياطية' }
-    'dlg.backupDone.body'     = @{ en = 'Backup done.' + "`r`n`r`n" + '{0} driver package(s), {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'Restore point: {3}' + "`r`n`r`n" + 'Open the folder?'; ar = 'النسخة الاحتياطية خلصت.' + "`r`n`r`n" + '{0} درايفر، {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'نقطة الاستعادة: {3}' + "`r`n`r`n" + 'أفتح الفولدر؟' }
+    'dlg.backupDone.body'     = @{ en = 'Backup done.' + "`r`n`r`n" + 'Driver packages: {0}, {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'Restore point: {3}' + "`r`n`r`n" + 'Open the folder?'; ar = 'النسخة الاحتياطية خلصت.' + "`r`n`r`n" + 'درايفرات: {0}، {1}.' + "`r`n" + '{2}' + "`r`n`r`n" + 'نقطة الاستعادة: {3}' + "`r`n`r`n" + 'أفتح الفولدر؟' }
     'dlg.backupFailed.title'  = @{ en = 'Backup'; ar = 'النسخة الاحتياطية' }
     'dlg.backupFailed.body'   = @{ en = 'The driver backup did not work.' + "`r`n`r`n" + '{0}'; ar = 'النسخة الاحتياطية ماعملتش.' + "`r`n`r`n" + '{0}' }
     'dlg.backupBlocked.title' = @{ en = 'Backup failed'; ar = 'النسخة الاحتياطية فشلت' }
@@ -584,7 +584,7 @@ $script:Str['cd.probeNone'] = @{ en = 'This run started with administrator right
 $script:Str['cd.via'] = @{ en = '{0}  ({1})'; ar = '{0}  ({1})' }
 $script:Str['cd.srcCounters'] = @{ en = 'Windows storage counters'; ar = 'عدّادات التخزين في ويندوز' }
 $script:Str['cd.srcNvme'] = @{ en = 'the NVMe health log 0x02'; ar = 'سجل صحة NVMe رقم 0x02' }
-$script:Str['cd.srcAta'] = @{ en = 'ATA SMART attribute {0}'; ar = 'SMART attribute {0} في القرص' }
+$script:Str['cd.srcAta'] = @{ en = 'ATA SMART attribute {0}'; ar = 'SMART attribute {0} على القرص' }
 $script:Str['cd.unsafe'] = @{ en = 'Unsafe shutdowns'; ar = 'قفلات غير آمنة' }
 $script:Str['cd.mediaErr'] = @{ en = 'Media errors'; ar = 'أخطاء الوسيط' }
 $script:Str['cd.realloc'] = @{ en = 'Reallocated sectors'; ar = 'قطاعات اتعاد تخصيصها' }
@@ -646,11 +646,11 @@ $script:Str['fix.errStart'] = @{ en = 'The step could not start: {0}'; ar = 'ا�
 $script:Str['fix.errNoResult'] = @{ en = 'The step finished but wrote no result. Open the log for the detail.'; ar = 'الخطوة خلصت بس مكتبتش نتيجة. افتح اللوج للتفاصيل.' }
 $script:Str['ui.noTech'] = @{ en = 'No technical details were recorded for this check.'; ar = 'مفيش تفاصيل تقنية اتسجلت في الفحص ده.' }
 $script:Str['dev.codeSuffix'] = @{ en = ' (code {0})'; ar = ' (كود {0})' }
-$script:Str['dev.sumDevices'] = @{ en = '{0} devices'; ar = '{0} جهاز' }
-$script:Str['dev.sumProblem'] = @{ en = '{0} with a problem'; ar = '{0} منها فيها مشكلة' }
-$script:Str['dev.sumOff'] = @{ en = '{0} turned off'; ar = '{0} متوقفة' }
-$script:Str['dev.sumUnknown'] = @{ en = '{0} not reporting a status'; ar = '{0} مش مبلّغة عن حالتها' }
-$script:Str['dev.sumUpdates'] = @{ en = '{0} updates waiting'; ar = '{0} تحديث مستني' }
+$script:Str['dev.sumDevices'] = @{ en = 'Devices: {0}'; ar = 'الأجهزة: {0}' }
+$script:Str['dev.sumProblem'] = @{ en = 'With a problem: {0}'; ar = 'فيها مشكلة: {0}' }
+$script:Str['dev.sumOff'] = @{ en = 'Turned off: {0}'; ar = 'متوقفة: {0}' }
+$script:Str['dev.sumUnknown'] = @{ en = 'No status reported: {0}'; ar = 'مش مبلّغة عن حالتها: {0}' }
+$script:Str['dev.sumUpdates'] = @{ en = 'Updates waiting: {0}'; ar = 'تحديثات مستنية: {0}' }
 $script:Str['sample.ok'] = @{ en = 'Sample device (working)'; ar = 'جهاز عيّنة (شغال)' }
 $script:Str['sample.problem'] = @{ en = 'Sample device (faulty)'; ar = 'جهاز عيّنة (فيه مشكلة)' }
 $script:Str['sample.off'] = @{ en = 'Sample device (turned off)'; ar = 'جهاز عيّنة (متوقف)' }
@@ -678,8 +678,8 @@ $script:Str['snap.battUp'] = @{ en = 'Battery health reads {1}% now, up from {0}
 $script:Str['snap.freeDown'] = @{ en = 'Free space went down {0} GB since the last check.'; ar = 'المساحة الفاضية قلت {0} جيجا من آخر فحص.' }
 $script:Str['snap.freeUp'] = @{ en = 'Free space went up {0} GB since the last check.'; ar = 'المساحة الفاضية زادت {0} جيجا من آخر فحص.' }
 $script:Str['snap.crashOne'] = @{ en = 'One new crash since the last check, on {0}.'; ar = 'فيه قفلة جديدة واحدة من آخر فحص، يوم {0}.' }
-$script:Str['snap.crashMany'] = @{ en = '{0} new crashes since the last check, the last on {1}.'; ar = 'فيه {0} قفلات جديدة من آخر فحص، آخرهم يوم {1}.' }
-$script:Str['snap.media'] = @{ en = 'The drive reported {0} new media errors since the last check.'; ar = 'القرص بلّغ عن {0} أخطاء وسيط جديدة من آخر فحص.' }
+$script:Str['snap.crashMany'] = @{ en = 'New crashes since the last check: {0}. The last was on {1}.'; ar = 'قفلات جديدة من آخر فحص: {0}. آخرهم يوم {1}.' }
+$script:Str['snap.media'] = @{ en = 'New media errors reported by the drive since the last check: {0}.'; ar = 'أخطاء وسيط جديدة بلّغ عنها القرص من آخر فحص: {0}.' }
 $script:Str['snap.defOff'] = @{ en = 'Real-time protection was on at the last check and is off now.'; ar = 'الحماية اللحظية كانت شغالة في آخر فحص وبقت مقفولة دلوقتي.' }
 $script:Str['snap.defOn'] = @{ en = 'Real-time protection is on again.'; ar = 'الحماية اللحظية رجعت شغالة.' }
 $script:Str['snap.blOn'] = @{ en = 'Disk encryption is on now; it was off at the last check.'; ar = 'تشفير القرص شغال دلوقتي، وكان مقفول في آخر فحص.' }
@@ -698,13 +698,13 @@ $script:Str['cd.timeLeft'] = @{ en = 'Time left'; ar = 'الوقت الباقي'
 $script:Str['cd.min'] = @{ en = 'min'; ar = 'دقيقة' }
 $script:Str['cd.noTime'] = @{ en = 'Windows is not reporting a time left right now, so there is no number to show.'; ar = 'ويندوز مش بيقول الوقت الباقي دلوقتي، فمفيش رقم أوريه.' }
 $script:Str['start.count'] = @{ en = 'Startup apps'; ar = 'برامج بتقوم مع الجهاز' }
-$script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = '{0} برامج بتقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
+$script:Str['start.line'] = @{ en = '{0} programs start with this PC. This is a view, not a switch: Windows lists them in Task Manager, on the Startup tab, and that is where they are turned off.'; ar = 'البرامج اللي بتقوم مع الجهاز: {0}. دي عرض مش زرار: ويندوز بيعرضهم في Task Manager في تاب Startup، وهناك بتتقفل.' }
 $script:Str['start.line1'] = @{ en = 'One program starts with this PC. This is a view, not a switch: Windows lists it in Task Manager, on the Startup tab, and that is where it is turned off.'; ar = 'برنامج واحد بيقوم مع الجهاز. دي عرض مش زرار: ويندوز بيعرضه في Task Manager في تاب Startup، وهناك بيتقفل.' }
 $script:Str['start.none'] = @{ en = 'Nothing is set to start with this PC.'; ar = 'مفيش حاجة مضبوطة تقوم مع الجهاز.' }
 $script:Str['start.unknown'] = @{ en = 'The startup list could not be read on this PC, so the number is unknown, not zero.'; ar = 'قايمة اللي بيقوم مع الجهاز مقدرتش تتقري على الكمبيوتر ده، فالرقم مجهول مش صفر.' }
 $script:Str['act.taskmgr'] = @{ en = 'Open Task Manager'; ar = 'افتح Task Manager' }
 $script:Str['act.taskmgrWhy'] = @{ en = 'Opens Task Manager. The Startup tab there is where programs are turned off; this program only counts them.'; ar = 'بيفتح Task Manager. تاب Startup هناك هو اللي بتتقفل منه البرامج؛ البرنامج ده بيعدّهم بس.' }
-$script:Str['install.pressed'] = @{ en = 'Install pressed: {0} update(s) ticked. Asking Windows for permission.'; ar = 'دوست تثبيت: {0} تحديث متعلّم. بسأل ويندوز على الصلاحية.' }
+$script:Str['install.pressed'] = @{ en = 'Install pressed. Ticked updates: {0}. Asking Windows for permission.'; ar = 'دوست تثبيت. التحديثات المتعلّمة: {0}. بسأل ويندوز على الصلاحية.' }
 $script:Str['install.nothingTicked'] = @{ en = 'Nothing is ticked. Tick an update first, then press Install.'; ar = 'مفيش حاجة متعلّمة. علّم تحديث الأول وبعدين دوس تثبيت.' }
 $script:Str['install.noStartTitle'] = @{ en = 'The install did not start'; ar = 'التثبيت مابدأش' }
 $script:Str['install.noStartBusy'] = @{ en = 'Something else is still running in this program. Wait for it to finish, then press Install again.'; ar = 'فيه حاجة تانية لسه شغالة في البرنامج. استنى تخلص وبعدين دوس تثبيت تاني.' }
@@ -732,13 +732,13 @@ $script:Str['frz.rowPower'] = @{ en = 'Power at the stop'; ar = 'الكهربا 
 $script:Str['frz.rowCause'] = @{ en = 'What happened'; ar = 'اللي حصل' }
 $script:Str['wu.statusTitle'] = @{ en = 'What Windows Update itself recorded'; ar = 'اللي Windows Update نفسه سجله' }
 $script:Str['wu.status.ok'] = @{ en = 'The last successful check was {0}, with no failures in the last 14 days.'; ar = 'آخر فحص نجح كان {0}، ومفيش فشل في آخر 14 يوم.' }
-$script:Str['wu.status.warn'] = @{ en = '{0} failed attempts in the last 14 days. The last successful check was {1}.'; ar = '{0} محاولة فشلت في آخر 14 يوم. آخر فحص نجح كان {1}.' }
+$script:Str['wu.status.warn'] = @{ en = 'Failed attempts in the last 14 days: {0}. The last successful check was {1}.'; ar = 'محاولات فاشلة في آخر 14 يوم: {0}. آخر فحص نجح كان {1}.' }
 $script:Str['wu.status.none'] = @{ en = 'Windows Update has not recorded a check on this PC, so there is nothing to say about it.'; ar = 'Windows Update مسجلش أي فحص على الكمبيوتر ده، فمفيش حاجة تتقال عنه.' }
 $script:Str['wu.ageToday'] = @{ en = 'today'; ar = 'النهاردة' }
 $script:Str['wu.ageYesterday'] = @{ en = 'yesterday'; ar = 'امبارح' }
 $script:Str['wu.ageDays'] = @{ en = '{0} days ago'; ar = 'من {0} يوم' }
 $script:Str['wu.ageUnknown'] = @{ en = 'not recorded'; ar = 'مش مسجل' }
-$script:Str['rep.wuFails'] = @{ en = '{0} failed attempts in 14 days'; ar = '{0} محاولة فشلت في 14 يوم' }
+$script:Str['rep.wuFails'] = @{ en = 'Failed attempts in 14 days: {0}'; ar = 'محاولات فاشلة في 14 يوم: {0}' }
 $script:Str['wu.factName'] = @{ en = 'Windows Update: last successful check'; ar = 'Windows Update: آخر فحص نجح' }
 $script:Str['wu.factMeaning'] = @{ en = 'The last time Windows Update finished a check with nothing wrong. A stopped update service is not a fault: on Windows 10 and 11 these services start when they are needed and sit stopped the rest of the time.'; ar = 'آخر مرة Windows Update خلّص فحص من غير مشكلة. الخدمة واقفة مش عيب: في ويندوز 10 و11 الخدمات دي بتقوم لما تحتاجها وبتقعد واقفة باقي الوقت.' }
 $script:Str['btn.installN'] = @{ en = 'Install selected ({0})'; ar = 'ثبّت المختار ({0})' }
@@ -765,7 +765,7 @@ $script:Str['pb.43'] = @{ en = 'The device stopped after it started'; ar = 'ال
 $script:Str['pb.45'] = @{ en = 'It is not connected right now'; ar = 'مش موصول دلوقتي' }
 $script:Str['pb.48'] = @{ en = 'Windows blocked its driver'; ar = 'ويندوز منع الدرايفر بتاعه' }
 $script:Str['pb.52'] = @{ en = 'Its driver is not signed'; ar = 'الدرايفر بتاعه مش موقّع' }
-$script:Str['status.updatesSummary'] = @{ en = '{0} updates available from Windows Update.'; ar = '{0} تحديث متاح من Windows Update.' }
+$script:Str['status.updatesSummary'] = @{ en = 'Updates available from Windows Update: {0}'; ar = 'التحديثات المتاحة من Windows Update: {0}' }
 $script:Str['status.wuFailed'] = @{ en = 'Windows Update could not be searched.'; ar = 'مقدرتش أسأل Windows Update.' }
 
 
@@ -779,7 +779,7 @@ $script:Str['cd.hoursMonths'] = @{ en = '{0} hours of use, about {1} months'; ar
 $script:Str['cd.uptime'] = @{ en = 'Running for'; ar = 'شغال من' }
 $script:Str['cd.uptimeDays'] = @{ en = '{0} days'; ar = '{0} يوم' }
 $script:Str['cd.uptimeHours'] = @{ en = '{0} hours'; ar = '{0} ساعة' }
-$script:Str['cd.uptimeLine'] = @{ en = 'Windows has been running for {0} without a real restart.'; ar = 'ويندوز شغال من {0} من غير ريستارت حقيقي.' }
+$script:Str['cd.uptimeLine'] = @{ en = 'Windows has been running for {0} without a real restart.'; ar = 'ويندوز شغال بقاله {0} من غير ريستارت حقيقي.' }
 $script:Str['cd.fastStartup'] = @{ en = 'Fast Startup is on, so shutting down and starting again does not count as a restart. Use Restart to clear the memory properly.'; ar = 'خاصية Fast Startup شغالة، فإنت لما تقفل الجهاز وتفتحه تاني ده مش ريستارت حقيقي. استخدم Restart علشان الرام تتفضى فعلاً.' }
 $script:Str['cd.defender'] = @{ en = 'Defender'; ar = 'الحماية' }
 $script:Str['cd.defenderOn'] = @{ en = 'On'; ar = 'شغالة' }
@@ -793,7 +793,7 @@ $script:Str['cd.secWarn'] = @{ en = 'Real-time protection is off. Windows Defend
 $script:Str['cd.secOk'] = @{ en = 'The basics are on: real-time protection is on and the disk is encrypted.'; ar = 'الأساسيات شغالة: الحماية اللحظية شغالة والقرص مشفّر.' }
 $script:Str['cd.secNoBL'] = @{ en = 'Real-time protection is on. Disk encryption is off, which matters if the laptop can be lost or stolen.'; ar = 'الحماية اللحظية شغالة. تشفير القرص مقفول، وده بيفرق لو اللابتوب ممكن يتفقد أو يتسرق.' }
 
-$script:Str['grp.unknown'] = @{ en = '{0} values this drive does not report: {1}'; ar = '{0} قيم القرص ده مابيبلّغش عنها: {1}' }
+$script:Str['grp.unknown'] = @{ en = '{0} values this drive does not report: {1}'; ar = 'قيم مبلّغش عنها على القرص ده: {0}. وهي: {1}' }
 $script:Str['grp.unknown1'] = @{ en = 'One value this drive does not report: {0}'; ar = 'قيمة واحدة القرص ده مابيبلّغش عنها: {0}' }
 $script:Str['cd.hoursUse'] = @{ en = '{0} hours, about {1} years of use'; ar = '{0} ساعة، يعني حوالي {1} سنة استخدام' }
 $script:Str['cd.hoursOne'] = @{ en = '{0} hours of use'; ar = '{0} ساعة استخدام' }
@@ -817,8 +817,8 @@ $script:Str['cd.battGood'] = @{ en = 'Holds its original capacity.'; ar = 'بت�
 $script:Str['cd.battWatch'] = @{ en = 'Has lost part of its capacity.'; ar = 'نقصت شوية من سعتها.' }
 $script:Str['cd.battBad'] = @{ en = 'Less than 60% of the original capacity.'; ar = 'أقل من 60% من السعة الأصلية.' }
 $script:Str['cd.memNote'] = @{ en = 'Reading the modules is not a memory test.'; ar = 'قراءة الشرائح مش اختبار للرام.' }
-$script:Str['cd.frzNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
-$script:Str['cd.errNone'] = @{ en = 'Nothing recorded in {0} days.'; ar = 'مفيش حاجة اتسجلت في {0} يوم.' }
+$script:Str['cd.frzNone'] = @{ en = 'Nothing recorded in the last {0} days.'; ar = 'مفيش حاجة اتسجلت في آخر {0} يوم.' }
+$script:Str['cd.errNone'] = @{ en = 'Nothing recorded in the last {0} days.'; ar = 'مفيش حاجة اتسجلت في آخر {0} أيام.' }
 $script:Str['errp.dcom10'] = @{ en = 'A program asked Windows for something and it took too long'; ar = 'برنامج طلب حاجة من ويندوز وخد وقت أطول من اللازم' }
 $script:Str['errp.svc'] = @{ en = 'A Windows service did not start'; ar = 'خدمة في ويندوز ماشتغلتش' }
 $script:Str['errp.dcomPerm'] = @{ en = 'A program asked Windows for permission and did not get it'; ar = 'برنامج طلب صلاحية من ويندوز ومخدهاش' }
@@ -826,10 +826,10 @@ $script:Str['errp.dcomStart'] = @{ en = 'A program tried to start a Windows comp
 
 $script:Str['errp.log'] = @{ en = 'The event log itself reported a problem'; ar = 'لوج الأحداث نفسه بلّغ عن مشكلة' }
 $script:Str['errp.generic'] = @{ en = 'Windows recorded a problem'; ar = 'ويندوز سجّل مشكلة' }
-$script:Str['cd.errCountLine'] = @{ en = '{0} times, last {1}'; ar = '{0} مرة، آخرها {1}' }
+$script:Str['cd.errCountLine'] = @{ en = 'Times: {0}, last {1}'; ar = 'عدد المرات: {0}، آخرها {1}' }
 $script:Str['cd.errTop'] = @{ en = 'Most often: {0}.'; ar = 'أكتر حاجة: {0}.' }
 
-$script:Str['cd.topLine'] = @{ en = 'Most often: {0} {1}, {2} times.'; ar = 'أكتر حاجة متكررة: {0} {1}، {2} مرة.' }
+$script:Str['cd.topLine'] = @{ en = 'Most often: {0} {1}. Times: {2}.'; ar = 'أكتر حاجة متكررة: {0} {1}. عدد المرات: {2}.' }
 $script:Str['cd.maintNever'] = @{ en = 'System file check and cleanup have not been run.'; ar = 'فحص ملفات النظام والتنظيف ماتشغلوش.' }
 $script:Str['cd.detailsSource'] = @{ en = 'Source: {0}'; ar = 'المصدر: {0}' }
 $script:Str['cd.srcLog'] = @{ en = 'System event log'; ar = 'سجل أحداث النظام' }
@@ -875,12 +875,12 @@ $script:Str['mnt.stop'] = @{ en = 'Stop'; ar = 'وقف' }
 $script:Str['mnt.done'] = @{ en = 'Finished.'; ar = 'خلص.' }
 $script:Str['mnt.stopped'] = @{ en = 'Stopped. Nothing else was run.'; ar = 'اتوقف. مفيش حاجة تانية اتشغلت.' }
 $script:Str['mnt.nothingTicked'] = @{ en = 'Tick at least one item first.'; ar = 'علّم على حاجة واحدة على الأقل الأول.' }
-$script:Str['mnt.confirmClean'] = @{ en = 'Delete {0} from these {1} places?`r`n`r`n{2}`r`nFiles that are in use are skipped. Nothing outside this list is touched.'; ar = 'أمسح {0} من {1} مكان؟`r`n`r`n{2}`r`nالملفات المستخدمة بتتخطى. مفيش أي حاجة بره القايمة دي بتتلمس.' }
+$script:Str['mnt.confirmClean'] = @{ en = 'Delete {0} from these {1} places?`r`n`r`n{2}`r`nFiles that are in use are skipped. Nothing outside this list is touched.'; ar = 'أمسح {0} من {1} أماكن؟`r`n`r`n{2}`r`nالملفات المستخدمة بتتخطى. مفيش أي حاجة بره القايمة دي بتتلمس.' }
 $script:Str['mnt.confirmRepair'] = @{ en = 'This checks the Windows image and the system files, and repairs what it finds. It needs administrator rights and can take 10 to 30 minutes.`r`n`r`nNothing is deleted and no driver is touched. Continue?'; ar = 'ده بيفحص صورة ويندوز وملفات النظام ويصلّح اللي يلاقيه. محتاج صلاحيات مسؤول وممكن ياخد من 10 لـ30 دقيقة.`r`n`r`nمفيش أي حاجة بتتمسح ومفيش درايفر بيتلمس. أكمل؟' }
 $script:Str['mnt.elevate'] = @{ en = 'This needs administrator rights. Windows will ask for permission.'; ar = 'ده محتاج صلاحيات مسؤول. ويندوز هيسألك على الإذن.' }
 $script:Str['mnt.refused'] = @{ en = 'The administrator prompt was refused, so nothing ran.'; ar = 'طلب الصلاحية اترفض، فمفيش أي حاجة اشتغلت.' }
 $script:Str['mnt.empty'] = @{ en = 'Nothing to delete here.'; ar = 'مفيش حاجة تتمسح هنا.' }
-$script:Str['mnt.freed'] = @{ en = 'Deleted {0}, freed {1}. {2} file(s) were in use and were left.'; ar = 'اتمسح {0}، واتحرر {1}. {2} ملف كانوا مستخدمين واتسابوا.' }
+$script:Str['mnt.freed'] = @{ en = 'Deleted {0}, freed {1}. Files left because they were in use: {2}.'; ar = 'اتمسح {0}، واتحرر {1}. ملفات اتسابت لأنها كانت مستخدمة: {2}.' }
 $script:Str['mnt.stepOk'] = @{ en = 'done'; ar = 'خلص' }
 $script:Str['mnt.stepFailed'] = @{ en = 'failed'; ar = 'فشل' }
 $script:Str['mnt.stepSkipped'] = @{ en = 'skipped'; ar = 'اتخطى' }
@@ -899,8 +899,8 @@ $script:Str['mnt.colItem'] = @{ en = 'Place'; ar = 'المكان' }
 $script:Str['mnt.colSize'] = @{ en = 'Size'; ar = 'الحجم' }
 $script:Str['mnt.colFiles'] = @{ en = 'Files'; ar = 'الملفات' }
 $script:Str['mnt.cleanupTitle'] = @{ en = 'Temporary files deleted'; ar = 'ملفات مؤقتة اتمسحت' }
-$script:Str['mnt.freedLine'] = @{ en = '{0} file(s) deleted, {1} freed, {2} file(s) left because they were in use.'; ar = 'اتمسح {0} ملف، واتحرر {1}، و{2} ملف اتسابوا لأنهم كانوا مستخدمين.' }
-$script:Str['mnt.sizeOf'] = @{ en = '{0} file(s), {1}'; ar = '{0} ملف، {1}' }
+$script:Str['mnt.freedLine'] = @{ en = 'Files deleted: {0}. Freed: {1}. Files left because they were in use: {2}.'; ar = 'ملفات اتمسحت: {0}. اتحرر: {1}. ملفات اتسابت لأنها كانت مستخدمة: {2}.' }
+$script:Str['mnt.sizeOf'] = @{ en = 'Files: {0}, {1}'; ar = 'ملفات: {0}، {1}' }
 $script:Str['mnt.none'] = @{ en = 'not there on this PC'; ar = 'مش موجود على الكمبيوتر ده' }
 $script:Str['code.chkdsk.0'] = @{ en = 'No problems found.'; ar = 'مفيش مشاكل.' }
 $script:Str['code.chkdsk.1'] = @{ en = 'Problems were found and fixed.'; ar = 'فيه مشاكل اتلقت واتصلحت.' }
@@ -948,7 +948,7 @@ $script:Str['st.sourceLine'] = @{ en = 'Source: {0} · {1}'; ar = 'المصدر:
 $script:Str['st.noValue'] = @{ en = 'Windows did not report this value'; ar = 'ويندوز مابلّغش عن القيمة دي' }
 $script:Str['frz.title'] = @{ en = 'Freezes and crashes'; ar = 'التهنيج والكراش' }
 $script:Str['frz.none'] = @{ en = 'Windows recorded no freeze or crash in the last {0} days.'; ar = 'ويندوز مسجلش أي تهنيج أو كراش في آخر {0} يوم.' }
-$script:Str['frz.count'] = @{ en = '{0} record(s) in the last {1} days. Each one is one moment Windows stopped or recovered.'; ar = '{0} حادثة في آخر {1} يوم. كل واحدة لحظة ويندوز وقف فيها أو رجع لوحده.' }
+$script:Str['frz.count'] = @{ en = 'Freeze and crash records in the last {1} days: {0}. Each one is one moment Windows stopped or recovered.'; ar = 'حوادث في آخر {1} يوم: {0}. كل واحدة لحظة ويندوز وقف فيها أو رجع لوحده.' }
 $script:Str['frz.cause.bugcheck'] = @{ en = 'The PC crashed with stop code {0} ({1}).'; ar = 'الكمبيوتر كراش بكود {0} ({1}).' }
 $script:Str['frz.cause.tdr'] = @{ en = 'The graphics driver stopped responding and Windows recovered it.'; ar = 'درايفر كارت الشاشة بطل يستجيب وويندوز رجّعه لوحده.' }
 $script:Str['frz.cause.tdrpower'] = @{ en = 'The graphics driver stopped responding, and then the PC stopped without writing a crash dump.'; ar = 'درايفر كارت الشاشة بطل يستجيب، وبعدها الكمبيوتر وقف من غير ما يكتب crash dump.' }
@@ -957,7 +957,7 @@ $script:Str['frz.cause.whea'] = @{ en = 'A hardware error was reported by the ma
 $script:Str['frz.cause.apphang'] = @{ en = '{0} stopped responding.'; ar = '{0} بطل يستجيب.' }
 $script:Str['frz.cause.power'] = @{ en = 'The PC stopped without writing a crash dump: power loss or a hard hang.'; ar = 'الكمبيوتر وقف من غير ما يكتب crash dump: قطع كهرباء أو تهنيج كامل.' }
 $script:Str['frz.cause.unexpected'] = @{ en = 'The PC went off on its own: no crash dump, so Windows could not record what happened. Power loss, a hard reset, or the battery cut out.'; ar = 'الكمبيوتر قفل لوحده: مفيش crash dump، فويندوز مالوش سجل بآخر لحظة. يا قطع كهرباء يا ريستارت بالإيد يا البطارية قطعت.' }
-$script:Str['frz.unexpectedLine'] = @{ en = '{0} unexpected shutdowns with no crash record: the PC went off on its own.'; ar = '{0} قفلات من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
+$script:Str['frz.unexpectedLine'] = @{ en = 'Unexpected shutdowns with no crash record: {0}. The PC went off on its own.'; ar = 'قفلات من غير سابق إنذار ومن غير crash record: {0}. الكمبيوتر قفل لوحده.' }
 $script:Str['frz.unexpected1'] = @{ en = 'One unexpected shutdown with no crash record: the PC went off on its own.'; ar = 'قفلة واحدة من غير سابق إنذار ومن غير crash record: الكمبيوتر قفل لوحده.' }
 $script:Str['frz.offBattery'] = @{ en = 'The last time it went off it was on the battery at {0}%, so the battery running out is the likely cause.'; ar = 'آخر مرة قفل كان على البطارية عند {0}%، فالسبب الأرجح إن البطارية خلصت.' }
 $script:Str['frz.offAc'] = @{ en = 'The last time it went off it was on the charger, so a flat battery is not the cause.'; ar = 'آخر مرة قفل كان على الشاحن، فالبطارية مش هي السبب.' }
@@ -979,10 +979,10 @@ $script:Str['admin.refused'] = @{ en = 'The administrator prompt was refused, so
 $script:Str['admin.done'] = @{ en = 'Ran with administrator rights.'; ar = 'اشتغلت بصلاحيات مسؤول.' }
 $script:Str['admin.failed'] = @{ en = 'The elevated run did not start.'; ar = 'التشغيل بصلاحيات مسؤول مابدأش.' }
 $script:Str['frz.section'] = @{ en = '== {0} (last {1} days) =='; ar = '== {0} (آخر {1} يوم) ==' }
-$script:Str['frz.summaryLine'] = @{ en = '{0} record(s).'; ar = '{0} حادثة.' }
+$script:Str['frz.summaryLine'] = @{ en = 'Records: {0}.'; ar = 'حوادث: {0}.' }
 
 # ---- backup note strings ----
-$script:Str['note.title'] = @{ en = 'PC Care {0} - backup of the drivers on this PC'; ar = 'أداة الدرايفر {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
+$script:Str['note.title'] = @{ en = 'PC Care {0} - backup of the drivers on this PC'; ar = 'PC Care {0} - نسخة احتياطية من درايفرات الكمبيوتر ده' }
 $script:Str['note.machine'] = @{ en = 'Machine        : {0}'; ar = 'الجهاز         : {0}' }
 $script:Str['note.taken'] = @{ en = 'Taken          : {0}'; ar = 'وقت النسخ      : {0}' }
 $script:Str['note.method'] = @{ en = 'Copied with    : {0}'; ar = 'اتنسخت بـ      : {0}' }
@@ -1045,11 +1045,11 @@ $script:Str['diag.pct'] = @{ en = '{0}%'; ar = '{0}%' }
 $script:Str['diag.battGood'] = @{ en = 'The battery still holds most of its original capacity.'; ar = 'البطارية لسه شايلة معظم سعتها الأصلية.' }
 $script:Str['diag.battWatch'] = @{ en = 'The battery has lost a noticeable part of its capacity.'; ar = 'البطارية فقدت جزء ملحوظ من سعتها.' }
 $script:Str['diag.battBad'] = @{ en = 'The battery holds less than 60% of its original capacity. A replacement is worth it.'; ar = 'البطارية شايلة أقل من 60% من سعتها الأصلية. تستاهل تتغير.' }
-$script:Str['diag.memTotal'] = @{ en = 'Total memory: {0} GB, {1} module(s) in {2} slot(s)'; ar = 'إجمالي الرام: {0} جيجا، {1} شريحة في {2} سلوت' }
+$script:Str['diag.memTotal'] = @{ en = 'Total memory: {0} GB. Modules: {1}. Slots: {2}.'; ar = 'إجمالي الرام: {0} جيجا. الشرائح: {1}. السلوتات: {2}.' }
 $script:Str['diag.memModule'] = @{ en = '{0}: {1} GB, {2} MHz, {3} {4}'; ar = '{0}: {1} جيجا، {2} ميجاهرتز، {3} {4}' }
 $script:Str['diag.memNote'] = @{ en = 'Reading the modules is not a memory test. If Windows reports crashes, a memory test needs a restart: press Start, type Windows Memory Diagnostic, and let it run.'; ar = 'قراءة الشرائح مش اختبار للرام. لو ويندوز بيقول فيه كراشات، اختبار الرام محتاج ريستارت: دوس Start واكتب Windows Memory Diagnostic وسيبه يشتغل.' }
 $script:Str['diag.errNone'] = @{ en = 'No critical or error events in the System log in the last 7 days.'; ar = 'مفيش أخطاء في لوج النظام في آخر 7 أيام.' }
-$script:Str['diag.errCount'] = @{ en = '{0} critical and {1} error event(s) in the last 7 days.'; ar = '{0} خطأ جسيم و{1} خطأ عادي في آخر 7 أيام.' }
+$script:Str['diag.errCount'] = @{ en = 'Critical events: {0}. Error events: {1}. Last 7 days.'; ar = 'أخطاء جسيمة: {0}. أخطاء عادية: {1}. آخر 7 أيام.' }
 $script:Str['diag.errGroup'] = @{ en = '{0}  (ID {1})  x{2}  last {3}'; ar = '{0}  (كود {1})  عدد {2}  آخر مرة {3}' }
 $script:Str['diag.errNote41'] = @{ en = 'The PC shut down without warning: power loss or a hard reset.'; ar = 'الكمبيوتر قفل من غير سابق إنذار: قطع كهرباء أو ريستارت بالإيد.' }
 $script:Str['diag.errNote6008'] = @{ en = 'Windows found that the previous shutdown was unexpected.'; ar = 'ويندوز لقى إن القفل اللي قبله كان غير متوقع.' }
@@ -1159,11 +1159,11 @@ $script:Str['rep.runMode'] = @{ en = 'run mode'; ar = 'نوع التشغيل' }
 $script:Str['rep.summaryTitle'] = @{ en = 'In short'; ar = 'الخلاصة' }
 $script:Str['rep.summaryBody'] = @{ en = 'This report lists every device on this PC with its current driver: version, date, provider and status. It also asks Windows Update itself for any newer driver for the device, and if you pick one it installs it after you confirm, then shows what actually changed.<br>What it does not cover: BIOS and firmware come from the maker of the PC, and the real graphics and chipset drivers come from NVIDIA, AMD or Intel, not from Windows Update. The official links are at the end of this report.<br>This tool does not fetch a file from any other site, does not install anything without your choice, and does not restart the PC on its own.<br>Before any install, the tool copies the drivers that are on this PC now to a folder called <code>Driver Backups</code> on the Desktop, and if that copy fails it installs nothing.<br>Every device in the table has the name of the company that makes it next to it, the link to its official page where that company publishes the driver itself, and the exact model and serial are at the top.'; ar = 'التقرير ده بيسرد كل جهاز على الكمبيوتر مع الدرايفر الحالي: الإصدار والتاريخ والشركة والحالة. وبيسأل Windows Update نفسه عن أي درايفر أحدث متاح للجهاز، ولو اخترت حاجة بيثبّتها بعد تأكيد، وبعدها بيوريك إيه اللي اتغيّر فعلاً.<br>اللي مش بيغطيه: BIOS وfirmware بتتعمل من صفحة الشركة المصنّعة، ودرايفرات كارت الشاشة والـchipset الحقيقية بتيجي من NVIDIA أو AMD أو Intel مش من Windows Update. اللينكات الرسمية في آخر التقرير.<br>الأداة دي مش بتجيب أي ملف من أي موقع تاني، ومش بتثبّت أي حاجة من غير اختيارك، ومش بتعمل ريستارت لوحدها.<br>قبل أي تثبيت، الأداة بتنسخ درايفرات الويندوز الحالية في فولدر <code>Driver Backups</code> على الديسكتوب، ولو النسخ ده فشل مش بتثبّت حاجة خالص.<br>كل جهاز في الجدول مكتوب جنبه اسم الشركة اللي بتعمله، ولينك صفحتها الرسمية لو هي بتنزل الدرايفر بنفسها، والموديل بالظبط والسيريال فوق.' }
 $script:Str['rep.didTitle'] = @{ en = 'What this run did'; ar = 'اللي الجولة دي عملته' }
-$script:Str['rep.didInstall'] = @{ en = 'Install run: {0} update(s) attempted, {1} reported success. See "Install results" below.<br>'; ar = 'جولة تثبيت: اتجرب {0} تحديث، و{1} قالوا نجحوا. شوف "نتائج التثبيت" تحت.<br>' }
+$script:Str['rep.didInstall'] = @{ en = 'Install run: {0} attempted, {1} reported success. See "Install results" below.<br>'; ar = 'جولة تثبيت: اتجرب {0}، و{1} قالوا نجحوا. شوف "نتائج التثبيت" تحت.<br>' }
 $script:Str['rep.didBackupOk'] = @{ en = 'Before anything was installed, the drivers that were on the PC were copied to a backup folder (details below).<br>'; ar = 'قبل أي تثبيت، درايفرات الكمبيوتر اتنسخت في فولدر نسخة احتياطية (التفاصيل تحت).<br>' }
 $script:Str['rep.didBackupBad'] = @{ en = 'The backup did not work, so nothing was installed.<br>'; ar = 'النسخة الاحتياطية ماعملتش، فمفيش أي حاجة اتثبتت.<br>' }
 $script:Str['rep.didReadOnly'] = @{ en = 'Read-only run. Nothing was installed and nothing on this PC was changed.<br>'; ar = 'جولة قراءة بس. مفيش أي حاجة اتثبتت ومفيش أي حاجة على الكمبيوتر اتغيرت.<br>' }
-$script:Str['rep.didCounts'] = @{ en = '{0} devices listed, {1} with a problem, {2} driver update(s) offered by Windows Update.'; ar = '{0} جهاز في القايمة، {1} فيهم مشكلة، و{2} تحديث درايفر عرضهم Windows Update.' }
+$script:Str['rep.didCounts'] = @{ en = 'Devices listed: {0}. With a problem: {1}. Driver updates offered by Windows Update: {2}.'; ar = 'أجهزة في القايمة: {0}. فيها مشكلة: {1}. تحديثات درايفر عرضها Windows Update: {2}.' }
 $script:Str['rep.backupTitle'] = @{ en = 'Backup of the current drivers'; ar = 'نسخة احتياطية للدرايفرات الحالية' }
 $script:Str['rep.item'] = @{ en = 'Item'; ar = 'البند' }
 $script:Str['rep.value'] = @{ en = 'Value'; ar = 'القيمة' }
@@ -1243,7 +1243,7 @@ $script:Str['rep.diagWuItemsWhy'] = @{ en = 'Everything the last search returned
 $script:Str['rep.diagVersion'] = @{ en = 'Tool version'; ar = 'نسخة الأداة' }
 $script:Str['rep.diagVersionWhy'] = @{ en = 'Version of the tool that wrote this report.'; ar = 'نسخة الأداة اللي كتبت التقرير ده.' }
 $script:Str['rep.diagLatest'] = @{ en = 'Latest release on GitHub'; ar = 'آخر نسخة على GitHub' }
-$script:Str['rep.diagLatestWhy'] = @{ en = 'Checked {0} (at most once a day).'; ar = 'اتأكد في {0} (مرة واحدة في اليوم كتير).' }
+$script:Str['rep.diagLatestWhy'] = @{ en = 'Checked {0} (at most once a day).'; ar = 'اتأكد في {0} (مرة واحدة في اليوم بالكتير).' }
 $script:Str['rep.diagLog'] = @{ en = 'Log file'; ar = 'ملف اللوج' }
 $script:Str['rep.diagLogWhy'] = @{ en = 'Every run appends its steps, warnings and errors to this file.'; ar = 'كل جولة بتضيف خطواتها وتحذيراتها وأخطائها في الملف ده.' }
 $script:Str['rep.noLog'] = @{ en = '(no log file could be created)'; ar = '(ملف اللوج ماعرفش يتعمل)' }
@@ -1257,16 +1257,16 @@ $script:Str['rep.limit5'] = @{ en = 'It does not put an old driver back for you.
 $script:Str['rep.limit6'] = @{ en = 'It cannot offer a driver that no vendor has published to Windows Update for this device.'; ar = 'مش بتقدر تعرض درايفر مفيش شركة نشرته على Windows Update للجهاز ده.' }
 $script:Str['rep.limit7'] = @{ en = 'It needs an internet connection to search Windows Update.'; ar = 'محتاجة نت عشان تسأل Windows Update.' }
 $script:Str['rep.logTitle'] = @{ en = 'Run log'; ar = 'لوج الجولة' }
-$script:Str['rep.footer'] = @{ en = 'PC Care {0} &middot; report written {1}'; ar = 'أداة الدرايفر {0} &middot; التقرير اتكتب {1}' }
+$script:Str['rep.footer'] = @{ en = 'PC Care {0} &middot; report written {1}'; ar = 'PC Care {0} &middot; التقرير اتكتب {1}' }
 
 $script:Str['bulk.none']       = @{ en = 'No device here can be helped with a safe automatic step.'; ar = 'مفيش جهاز هنا ينفع نساعده بخطوة أوتوماتيك آمنة.' }
-$script:Str['bulk.noneSkipped']= @{ en = '{0} problem device(s) are display, network, storage or input devices, so they are left for you to look at one by one.'; ar = '{0} جهاز فيهم مشكلة من نوع شاشة أو شبكة أو تخزين أو إدخال، فسايبينهملك تشوفهم واحد واحد.' }
-$script:Str['bulk.ask']        = @{ en = 'One safe step for each of these {0} devices:'; ar = 'خطوة آمنة واحدة لكل واحد من {0} جهاز:' }
-$script:Str['bulk.skipped']    = @{ en = '{0} problem device(s) skipped: display, network, storage and input devices are never touched in bulk.'; ar = '{0} جهاز فيهم مشكلة اتخطى: أجهزة الشاشة والشبكة والتخزين والإدخال مابنلمسهاش في الإصلاح الجماعي.' }
+$script:Str['bulk.noneSkipped'] = @{ en = 'Devices with a problem that are display, network, storage or input: {0}. They are left for you to look at one by one.'; ar = 'أجهزة فيها مشكلة من نوع شاشة أو شبكة أو تخزين أو إدخال: {0}. سايبينهملك تشوفهم واحد واحد.' }
+$script:Str['bulk.ask'] = @{ en = 'One safe step for each of these devices ({0}):'; ar = 'خطوة آمنة واحدة لكل واحد من الأجهزة دي ({0}):' }
+$script:Str['bulk.skipped'] = @{ en = 'Problem devices skipped: {0}. Display, network, storage and input devices are never touched in bulk.'; ar = 'أجهزة فيها مشكلة اتخطت: {0}. أجهزة الشاشة والشبكة والتخزين والإدخال مابنلمسهاش في الإصلاح الجماعي.' }
 $script:Str['bulk.safety']     = @{ en = 'No driver is deleted, no registry is changed, and the PC is not restarted.'; ar = 'مفيش درايفر بيتمسح، ومفيش ريجستري بيتعدل، والكمبيوتر مابيعملش ريستارت.' }
-$script:Str['bulk.offPurpose']  = @{ en = '{0} device(s) are turned off on purpose, so they were left alone.'; ar = '{0} جهاز متوقفين عن قصد، فمحدش لمسهم.' }
-$script:Str['bulk.notThere']    = @{ en = '{0} device(s) are not connected, so there was nothing to fix.'; ar = '{0} جهاز مش موصولين، فمفيش حاجة تتصلح.' }
-$script:Str['bulk.summary']    = @{ en = 'Ran {0} step(s).'; ar = 'اتشغلت {0} خطوة.' }
+$script:Str['bulk.offPurpose'] = @{ en = 'Devices turned off on purpose: {0}. They were left alone.'; ar = 'أجهزة متوقفة عن قصد: {0}. محدش لمسهم.' }
+$script:Str['bulk.notThere'] = @{ en = 'Devices not connected: {0}. There was nothing to fix.'; ar = 'أجهزة مش موصولة: {0}. مفيش حاجة تتصلح.' }
+$script:Str['bulk.summary'] = @{ en = 'Steps run: {0}.'; ar = 'خطوات اتشغلت: {0}.' }
 $script:Str['bulk.allOk']      = @{ en = ' All reported success.'; ar = ' كلهم قالوا نجحوا.' }
 $script:Str['bulk.someBad']    = @{ en = ' Some reported a problem: {0}'; ar = ' فيهم اللي قال فيه مشكلة: {0}' }
 $script:Str['bulk.still']      = @{ en = ' Devices still showing a problem: {0}.'; ar = ' أجهزة لسه فيها مشكلة: {0}.' }
